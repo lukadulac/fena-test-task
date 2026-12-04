@@ -6,7 +6,7 @@ services:
       POSTGRES_PASSWORD: fena
       POSTGRES_DB: fena
     ports:
-      - "5432:5432"
+      - "5433:5432" # host 5433: avoids clashing with a locally installed Postgres on 5432
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./database/init:/docker-entrypoint-initdb.d:ro
@@ -15,6 +15,19 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # One-shot: applies Prisma migrations and seeds missing data, then exits.
+  # Runs on every `docker compose up`; safe to repeat (see database/src/seed.ts).
+  migrate:
+    build:
+      context: .
+      dockerfile: database/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://fena:fena@postgres:5432/fena
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
 
   redis:
     image: redis:7

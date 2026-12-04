@@ -20,13 +20,15 @@ pnpm install                       # install all workspaces
 pnpm infra:up / pnpm infra:down    # Postgres, Redis, Mailpit (Docker; Docker Desktop must be running)
 pnpm dev                           # backend API :3000 + frontend :5173
 pnpm dev:worker                    # background worker
-pnpm typecheck                     # tsc in backend, frontend, shared
+pnpm typecheck                     # tsc in backend, frontend, shared, database
 pnpm test                          # Vitest (backend)
 pnpm build                         # frontend production build
+pnpm db:migrate --name <x>         # new migration after schema change (dev)
+pnpm db:deploy / db:seed / db:reset / db:studio
 pnpm --filter @fena/backend test   # one workspace only
 ```
 
-Mailpit UI: http://localhost:8025. Postgres: `docker compose exec postgres psql -U fena -d fena` (test DB: `fena_test`).
+Mailpit UI: http://localhost:8025. Postgres (host port 5433): `docker compose exec postgres psql -U fena -d fena` (test DB: `fena_test`).
 
 ## Definition of done (every task)
 
@@ -113,6 +115,7 @@ Table: net 64900, discount 9735, taxable 55165, VAT 12688, total 67853. Headphon
 
 - Reserved **at order creation** with an atomic conditional decrement (enough stock, or `allowSellingWhenOutOfStock`). Two customers buying the last Monitor → exactly one succeeds.
 - Released when the order expires or is refunded.
+- `allowSellingWhenOutOfStock = true` → **unlimited backorders**, `inStock` may go negative (agreed with Luka: no `backorderLimit` – the existing field is a boolean, product management is out of scope, and the reservation stays a single plain Prisma `updateMany`). Documented in README assumptions + limitations.
 
 ## Customer counters (agreed)
 
@@ -137,7 +140,7 @@ Key mechanisms:
 3. **Email retries**: exponential backoff, max attempts, then kept as failed and re-drivable. Notification status stored in DB → retries never send duplicates.
 4. **Expiry**: a BullMQ **repeatable job every ~15s** marks `PENDING` orders past `expires_at` as `EXPIRED`, releases stock and coupon, increments abandoned count. Runs once across all workers; survives restarts because `expires_at` is in the DB. The payment endpoint also checks `expires_at`, so the sweep delay never allows a late payment.
 5. Refunds go through the same outbox/queue path.
-6. Planned: idempotency for "Place order" and "Pay" (protect against double clicks), e.g. an `Idempotency-Key` header.
+6. Double submit (agreed with Luka): the frontend disables the button while the request runs and shows a toast on success; the server is protected by the atomic conditional transitions (second "Pay" → order no longer `PENDING` → rejected). No idempotency keys/columns – documented as a production improvement (`Idempotency-Key` header, passed to the real payment provider).
 
 Local vs production (for the docs): locally real Postgres/Redis/Mailpit via Docker Compose, fake payment provider, logs + Bull Board. In production: managed Postgres/Redis, multiple API and worker instances behind a load balancer, real payment provider with webhooks, real email provider (SES/SendGrid), metrics/alerts/tracing, secrets management, CI/CD.
 
@@ -155,7 +158,10 @@ Local vs production (for the docs): locally real Postgres/Redis/Mailpit via Dock
 database/
   init/            SQL run by the Postgres container on first start (creates fena_test)
   seed-data/       customers.json, products.json
-  (planned) prisma/schema.prisma, migrations/, seed.ts – Prisma client generated for the backend
+  prisma/schema.prisma, prisma/migrations/   Prisma schema + SQL migrations
+  prisma.config.ts  schema/migrations/seed paths, DATABASE_URL (loads root .env)
+  src/client.ts     createPrismaClient(url); src/seed.ts (create-if-missing); src/generated/ (gitignored)
+  Dockerfile        image for the one-shot `migrate` compose service (migrate deploy + seed)
 shared/src/        types/constants used by backend and frontend
 frontend/src/      React app (pages/, lib/api.ts)
 backend/
@@ -186,8 +192,10 @@ backend/
 - [x] Seed data created (`customers.json`, `products.json`)
 - [x] GitHub repo created: `fena-test-task`
 - [x] Monorepo skeleton (root package.json + pnpm-workspace, tsconfig.base, .gitignore, .nvmrc, .env.example, docker-compose; backend with Express app/server/worker/config/error-handler + health test; frontend with Vite/React/Tailwind/Router/Query; shared package). Restructured from apps/packages into `backend/`, `frontend/`, `database/`, `shared/` at Luka's request. Notes: pnpm 10 pinned via `packageManager`; Node 22.12's bundled corepack fails signature check → install pnpm with `npm i -g pnpm@10`. API runs TS via `tsx` (dev and start) and typechecks with `tsc --noEmit` (TypeScript 7), so `@fena/shared` can stay TS source. `.env` lives in repo root and is loaded by `config.ts` via `process.loadEnvFile`.
-- [ ] **Next: database schema (Prisma) and list of API endpoints** – propose to Luka before implementing
-- [ ] Seed script
+- [x] Prisma 7.10.1 set up in `database/` as workspace package `@fena/database` (prisma.config.ts, client via `@prisma/adapter-pg`, idempotent seed, `migrate` one-shot service in docker-compose). Backend creates the client in `backend/src/db.ts`. Decided: Prisma migrations, not a single schema.sql.
+- [x] Schema final and `init` migration created (`database/prisma/migrations/*_init`). Agreed: negative stock = unlimited backorder, refund fields on Order, VAT in basis points, no idempotency columns, camelCase names. Verified: `pnpm infra:up` (`docker compose up -d --build`) builds the migrate image, applies migrations, seeds 6 customers / 9 coupons / 10 products; re-running adds no duplicates. Docker Postgres is on **host port 5433** (Luka has a local Postgres on 5432). Always use `--build` – otherwise Docker reuses an old migrate image without new migrations.
+- [ ] **Next: list of API endpoints** – propose to Luka before implementing
+- [x] Seed script (`database/src/seed.ts`, create-if-missing; not yet run – needs the init migration)
 - [ ] Pricing service + unit tests (incl. worked example and rounding)
 - [ ] Orders API: quote, create (stock + coupon reservation), list by email, details
 - [ ] Payments: attempts, success/fail, conditional transition, outbox

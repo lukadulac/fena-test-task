@@ -12,7 +12,12 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "infra:up": "docker compose up -d",
-    "infra:down": "docker compose down"
+    "infra:up": "docker compose up -d --build",
+    "infra:down": "docker compose down",
+    "db:migrate": "pnpm --filter @fena/database db:migrate",
+    "db:deploy": "pnpm --filter @fena/database db:deploy",
+    "db:seed": "pnpm --filter @fena/database db:seed",
+    "db:reset": "pnpm --filter @fena/database db:reset",
+    "db:studio": "pnpm --filter @fena/database db:studio"
   }
 }
