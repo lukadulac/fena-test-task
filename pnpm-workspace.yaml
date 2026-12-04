@@ -2,8 +2,11 @@ packages:
   - backend
   - frontend
   - shared
+  - database
 
 # pnpm 10 blocks dependency install scripts by default; allow only the ones we need.
 onlyBuiltDependencies:
   - esbuild
   - "@tailwindcss/oxide"
+  - prisma
+  - "@prisma/engines"

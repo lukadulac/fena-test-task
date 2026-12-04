@@ -1,4 +1,5 @@
 import { config } from "./config";
+import { prisma } from "./db";
 
 /**
  * Worker entrypoint – a separate process from the API, same codebase.
@@ -11,10 +12,11 @@ console.log(`Worker started (env: ${config.NODE_ENV}). No jobs registered yet.`)
 // Keeps the process alive until real queue workers are registered.
 const keepAlive = setInterval(() => {}, 60_000);
 
-function shutdown(signal: string) {
+async function shutdown(signal: string) {
   console.log(`${signal} received, shutting down worker...`);
   // Later: await worker.close() for each BullMQ worker so running jobs finish.
   clearInterval(keepAlive);
+  await prisma.$disconnect();
   process.exit(0);
 }
 

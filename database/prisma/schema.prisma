@@ -1,0 +1,205 @@
+// Orders module schema. Money is always integer minor units.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Country {
+  GB
+  IE
+}
+
+enum Currency {
+  GBP
+  EUR
+}
+
+enum ProductCategory {
+  furniture
+  electronics
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  EXPIRED
+  REFUND_PENDING
+  REFUNDED
+}
+
+enum OrderStatus {
+  AWAITING_PAYMENT
+  CONFIRMED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentAttemptStatus {
+  SUCCEEDED
+  FAILED
+}
+
+enum OutboxEventType {
+  ORDER_PAID
+  REFUND_REQUESTED
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+model Customer {
+  id                   String   @id // seed ids, e.g. "cus_001"
+  name                 String
+  email                String   @unique
+  deliveryCountry      Country
+  orderCurrency        Currency
+  completedOrdersCount Int      @default(0)
+  abandonedOrdersCount Int      @default(0)
+  coupons              Coupon[]
+  orders               Order[]
+}
+
+/// A customer's own coupon. State comes from two fields:
+///   available = !expired && reservedByOrderId == null
+///   reserved  = !expired && reservedByOrderId != null  (order is PENDING)
+///   used      =  expired && reservedByOrderId != null  (order was paid)
+model Coupon {
+  id                 String           @id @default(uuid(7))
+  customerId         String
+  code               String
+  discountPercentage Int
+  category           ProductCategory? // null = applies to all lines
+  expired            Boolean          @default(false)
+  reservedByOrderId  String?          @unique
+  customer           Customer         @relation(fields: [customerId], references: [id])
+  reservedByOrder    Order?           @relation(fields: [reservedByOrderId], references: [id])
+
+  @@unique([customerId, code]) // the same code may exist on different customers
+}
+
+model Product {
+  id                         String           @id // seed ids, e.g. "prd_001"
+  name                       String
+  shortDescription           String
+  /// Can go below 0 for products with allowSellingWhenOutOfStock (= units on backorder, no limit).
+  inStock                    Int
+  allowSellingWhenOutOfStock Boolean          @default(false)
+  category                   ProductCategory?
+  /// priceList flattened; null = not sold in that currency. Excludes VAT.
+  priceGbpMinor              Int?
+  priceEurMinor              Int?
+  orderItems                 OrderItem[]
+}
+
+model Order {
+  id             String        @id @default(uuid(7))
+  /// Human-readable number for UI and emails ("Order #1042").
+  number         Int           @unique @default(autoincrement())
+  customerId     String
+  paymentStatus  PaymentStatus @default(PENDING)
+  orderStatus    OrderStatus   @default(AWAITING_PAYMENT)
+
+  // Snapshot at creation – later price/VAT/coupon changes don't affect the order.
+  currency         Currency
+  deliveryCountry  Country
+  /// Basis points: 2000 = 20%, 2300 = 23%.
+  vatRateBps       Int
+  couponCode       String?
+  couponPercentage Int?
+  couponCategory   ProductCategory?
+
+  // Totals = sums of the rounded line values.
+  netMinor      Int
+  discountMinor Int
+  vatMinor      Int
+  totalMinor    Int
+
+  /// createdAt + 10 minutes. The server is the authority, not the browser countdown.
+  expiresAt         DateTime
+  paidAt            DateTime?
+  expiredAt         DateTime?
+  refundRequestedAt DateTime?
+  refundedAt        DateTime?
+  /// Reference returned by the (fake) payment provider for the refund.
+  refundReference   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  customer        Customer         @relation(fields: [customerId], references: [id])
+  items           OrderItem[]
+  paymentAttempts PaymentAttempt[]
+  notifications   Notification[]
+  coupon          Coupon?
+
+  @@index([paymentStatus, expiresAt]) // expiry sweep
+  @@index([customerId, createdAt]) // "My orders"
+}
+
+model OrderItem {
+  id              String           @id @default(uuid(7))
+  orderId         String
+  productId       String
+  // Snapshot at creation.
+  productName     String
+  productCategory ProductCategory?
+  quantity        Int
+  unitPriceMinor  Int // excl. VAT
+  netMinor        Int
+  discountMinor   Int
+  vatMinor        Int
+  totalMinor      Int
+  order           Order            @relation(fields: [orderId], references: [id])
+  product         Product          @relation(fields: [productId], references: [id])
+
+  @@unique([orderId, productId]) // one line per product
+}
+
+model PaymentAttempt {
+  id                String               @id @default(uuid(7))
+  orderId           String
+  status            PaymentAttemptStatus
+  amountMinor       Int
+  providerReference String?
+  failureReason     String?
+  createdAt         DateTime             @default(now())
+  order             Order                @relation(fields: [orderId], references: [id])
+
+  @@index([orderId])
+}
+
+/// Written in the SAME transaction as the status change; the outbox relay
+/// publishes unpublished rows to BullMQ (id is used as jobId → no duplicate jobs).
+model OutboxEvent {
+  id          String          @id @default(uuid(7))
+  type        OutboxEventType
+  orderId     String
+  createdAt   DateTime        @default(now())
+  /// null = not yet handed to the queue.
+  publishedAt DateTime?
+
+  @@index([publishedAt, createdAt])
+}
+
+/// Email delivery state, so retries never send a second confirmation.
+model Notification {
+  id        String             @id @default(uuid(7))
+  orderId   String
+  type      String // "ORDER_CONFIRMATION"
+  status    NotificationStatus @default(PENDING)
+  attempts  Int                @default(0)
+  lastError String?
+  sentAt    DateTime?
+  createdAt DateTime           @default(now())
+  order     Order              @relation(fields: [orderId], references: [id])
+
+  @@unique([orderId, type]) // at most one confirmation per order
+}

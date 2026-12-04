@@ -9,3 +9,4 @@ coverage/
 .vite/
 *.tsbuildinfo
 *skills
+database/src/generated/
