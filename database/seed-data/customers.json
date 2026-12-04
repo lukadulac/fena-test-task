@@ -1,0 +1,76 @@
+[
+  {
+    "id": "cus_001",
+    "name": "Oliver Bennett",
+    "email": "oliver.bennett@example.com",
+    "deliveryCountry": "GB",
+    "orderCurrency": "GBP",
+    "completedOrdersCount": 4,
+    "abandonedOrdersCount": 1,
+    "discountCoupons": [
+      { "code": "WELCOME10", "expired": false, "discountPercentage": 10, "category": null },
+      { "code": "SUMMER25", "expired": true, "discountPercentage": 25, "category": null }
+    ]
+  },
+  {
+    "id": "cus_002",
+    "name": "Aoife Murphy",
+    "email": "aoife.murphy@example.com",
+    "deliveryCountry": "IE",
+    "orderCurrency": "EUR",
+    "completedOrdersCount": 2,
+    "abandonedOrdersCount": 0,
+    "discountCoupons": [
+      { "code": "HOME15", "expired": false, "discountPercentage": 15, "category": "furniture" },
+      { "code": "TECH20", "expired": true, "discountPercentage": 20, "category": "electronics" }
+    ]
+  },
+  {
+    "id": "cus_003",
+    "name": "Harry Clarke",
+    "email": "harry.clarke@example.com",
+    "deliveryCountry": "GB",
+    "orderCurrency": "EUR",
+    "completedOrdersCount": 1,
+    "abandonedOrdersCount": 0,
+    "discountCoupons": [
+      { "code": "TECH20", "expired": false, "discountPercentage": 20, "category": "electronics" }
+    ]
+  },
+  {
+    "id": "cus_004",
+    "name": "Siobhan Walsh",
+    "email": "siobhan.walsh@example.com",
+    "deliveryCountry": "IE",
+    "orderCurrency": "GBP",
+    "completedOrdersCount": 0,
+    "abandonedOrdersCount": 0,
+    "discountCoupons": []
+  },
+  {
+    "id": "cus_005",
+    "name": "Emily Carter",
+    "email": "emily.carter@example.com",
+    "deliveryCountry": "GB",
+    "orderCurrency": "GBP",
+    "completedOrdersCount": 0,
+    "abandonedOrdersCount": 6,
+    "discountCoupons": [
+      { "code": "COMEBACK5", "expired": false, "discountPercentage": 5, "category": null }
+    ]
+  },
+  {
+    "id": "cus_006",
+    "name": "Conor Byrne",
+    "email": "conor.byrne@example.com",
+    "deliveryCountry": "IE",
+    "orderCurrency": "EUR",
+    "completedOrdersCount": 12,
+    "abandonedOrdersCount": 2,
+    "discountCoupons": [
+      { "code": "WELCOME10", "expired": false, "discountPercentage": 10, "category": null },
+      { "code": "HOME15", "expired": false, "discountPercentage": 15, "category": "furniture" },
+      { "code": "TECH20", "expired": false, "discountPercentage": 20, "category": "electronics" }
+    ]
+  }
+]

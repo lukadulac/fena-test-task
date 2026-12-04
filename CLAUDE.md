@@ -1,0 +1,212 @@
+# CLAUDE.md — Fena Orders Module (test task)
+
+Context for Claude Code. Read this fully before making changes.
+
+## Working agreement
+
+- The developer is **Luka**. Communicate with him in **Serbian (Latin script)**; code, comments, commit messages and docs are in **English**.
+- This is a job assessment for **Fena — "Product-Minded JavaScript Developer (Mid-level)"**. Deadline: **Friday, 11 December 2026**.
+- Luka must be able to understand and explain every line and decision. Before larger changes, briefly explain the approach and trade-offs; don't silently introduce new libraries or patterns.
+- Prefer simple, reliable, well-justified solutions over clever or complex ones (the assessment says this explicitly).
+- When a business rule is unclear, propose an assumption, agree it with Luka, and record it in the README "Business assumptions" section.
+- Keep a short log of representative AI interactions for the README "AI-assisted development" section (the assessment asks for it).
+
+## Commands
+
+Run from the repo root. If `pnpm` is not installed globally, use `npx pnpm@10.34.9 <command>` (Node 22.12's bundled corepack fails its signature check).
+
+```bash
+pnpm install                       # install all workspaces
+pnpm infra:up / pnpm infra:down    # Postgres, Redis, Mailpit (Docker; Docker Desktop must be running)
+pnpm dev                           # backend API :3000 + frontend :5173
+pnpm dev:worker                    # background worker
+pnpm typecheck                     # tsc in backend, frontend, shared
+pnpm test                          # Vitest (backend)
+pnpm build                         # frontend production build
+pnpm --filter @fena/backend test   # one workspace only
+```
+
+Mailpit UI: http://localhost:8025. Postgres: `docker compose exec postgres psql -U fena -d fena` (test DB: `fena_test`).
+
+## Definition of done (every task)
+
+1. `pnpm typecheck` and `pnpm test` pass. Report real output; never claim a check that was not run.
+2. New business behaviour has a test where it matters (pricing, transitions, concurrency, failures). Scenario choice over coverage.
+3. A new or changed business rule is agreed with Luka and written to README "Business assumptions". A new technical choice goes to README "Technical decisions" (decision / why / trade-off).
+4. "Current status" in this file is updated.
+5. Luka can explain the change: summarise what changed and why, in Serbian.
+6. Suggest a commit message and the commands. **Luka commits and pushes himself; never run `git commit` / `git push` unless he asks in that moment.**
+
+## The assessment in short
+
+We joined an existing e-commerce project (customers and products already exist) and must design and build the **Orders module**:
+
+1. **Order creation**: customer picks products and quantities, must provide an email (unknown email → order rejected), can apply an eligible coupon. Orders only for UK (GB) and Ireland (IE). Standard VAT of the delivery country applies to all products. Customer can review products, quantities, discounts, taxes and total.
+2. **Payments**: simulate successful and failed payments. An order unpaid **10 minutes after creation** must automatically get payment status `expired`, **independently of the browser / customer activity**. No real provider.
+3. **Order confirmation**: after successful payment send a confirmation email with order details. Email must **not delay** payment completion, email failures must **not affect** payment/order status, temporary failures must be retried without losing notifications. Email can be simulated locally.
+4. **Refunds**: full refund of a paid order, simulated. No partial refunds.
+5. **Order management**: list orders, view details, see current order and payment statuses, perform available actions.
+
+Architecture must be designed for production: multiple instances, different workloads, work independent of API requests, concurrent customers, restarts/failures, future growth. Queues/workers/scheduled jobs may be local or simulated (if simulated, demonstrate behaviour).
+
+**Deliverables**: GitHub repo, setup instructions, high-level production architecture diagram (+ what is implemented / simulated / needed for production), technical decisions & assumptions & limitations, automated tests (scenario choice matters more than coverage), production readiness notes, AI-assisted development summary with examples. Keep docs practical and concise.
+
+Out of scope: registration, authentication, access management, customer management, product management, real deployment, real third-party integrations. Visual design is not a priority; functionality, usability and responsiveness are.
+
+## Existing data structures (from the assessment)
+
+Customer: `id`, `name`, `email`, `deliveryCountry: "GB" | "IE"`, `orderCurrency: "GBP" | "EUR"`, `completedOrdersCount`, `abandonedOrdersCount`, `discountCoupons: DiscountCoupon[]`
+DiscountCoupon: `code`, `expired: boolean`, `discountPercentage: number`, `category: "furniture" | "electronics" | null`
+Product: `id`, `name`, `shortDescription`, `inStock`, `allowSellingWhenOutOfStock`, `category: "furniture" | "electronics" | null`, `priceList: { gbpMinor?: number; eurMinor?: number }`
+Prices are in **minor units** and **exclude VAT**. We may extend these structures where appropriate.
+
+## Seed data
+
+No seed file was provided; Fena (Gosia) confirmed we create our own. Files: `database/seed-data/customers.json` (6 customers) and `products.json` (10 products). They deliberately cover edge cases:
+
+- Customers: Oliver (GB/GBP, valid `WELCOME10` + expired `SUMMER25`), Aoife (IE/EUR, furniture `HOME15` + expired `TECH20`), Harry (**GB/EUR** – country and currency differ), Siobhan (**IE/GBP**, no coupons), Emily (6 abandoned, 0 completed), Conor (several valid coupons). The same coupon code exists on different customers with different states → coupons are always looked up **per customer**.
+- Products: normal items in both categories; Monitor `prd_004` with **1 in stock** (concurrency test); Bookshelf `prd_005` **GBP only**; Desk Lamp `prd_006` **EUR only**; Keyboard `prd_007` **0 stock, not sellable**; Sofa `prd_008` **0 stock, sellable** (`allowSellingWhenOutOfStock`); Tote `prd_009` and Gift Card Sleeve `prd_010` with **category null**; Sleeve has odd prices (333 / 417) for rounding tests.
+
+## Agreed user flow ("Option A")
+
+1. **Identify by email first** ("Shop as: email"). App checks the customer exists. Not a login – no password. Email kept in the browser with a "Not you? Change" link. Reason: prices depend on the customer (currency + VAT), so the catalog can show correct prices and unavailable products from the start instead of surprising the customer at checkout.
+2. **Catalog** shows prices in the customer's currency **including VAT**; products without a price in that currency are shown as "Not available in your region"; non-sellable out-of-stock products as "Out of stock".
+3. **Cart lives only in the browser** (state + localStorage). Add to cart does **not** touch the server and creates nothing.
+4. **Form 1 – Create order**: items, quantities, optional coupon, and a review (net, discount, VAT, total) computed by the server via a quote endpoint (no DB write). Clicking **"Place order"** creates the order: `PENDING`, stock and coupon reserved, prices/VAT snapshotted, 10-minute deadline starts.
+5. **Form 2 – Payment**: countdown ("Complete payment within 09:42", display only – the server is the authority). Two buttons: "Simulate successful payment" / "Simulate failed payment". A failed attempt keeps the order `PENDING` and can be retried until the deadline. No action for 10 minutes → `EXPIRED`.
+6. **My orders**: orders filtered by the identified email; details, statuses and available actions ("Pay now" while pending, "Request refund" when paid).
+
+Future improvement (document only, do not implement): geo-IP based *indicative* prices for anonymous visitors, switching to the customer's real values once identified.
+
+## Statuses (agreed)
+
+**Payment status** (field on order): `PENDING` → `PAID` | `EXPIRED`; `PAID` → `REFUND_PENDING` → `REFUNDED`.
+**Order status**: `AWAITING_PAYMENT` → `CONFIRMED` (paid) → `REFUNDED`; `AWAITING_PAYMENT` → `CANCELLED` (expired).
+**Payment attempts**: separate table, each attempt `SUCCEEDED` or `FAILED`.
+
+Decisions:
+- A failed payment does **not** end the order; retry allowed within the 10 minutes.
+- Refund is **asynchronous**: request → `REFUND_PENDING`, a worker processes it via the fake payment provider → `REFUNDED`.
+- All transitions are **atomic conditional updates** (e.g. `PENDING → PAID` only if currently `PENDING` and `expires_at > now()`), which also resolves the payment-vs-expiry race.
+
+## Pricing rules (agreed)
+
+- Order currency = `customer.orderCurrency`; VAT rate by `customer.deliveryCountry`. A GB customer may pay in EUR.
+- VAT rates in config, not scattered in code: **GB 20%, IE 23%** (standard rates, verified Dec 2026).
+- A product without a price in the order currency cannot be ordered (API rejects it too).
+- Calculation **per line**: `net = unitPrice × qty` → `discount = net × coupon%` (only if the coupon applies to that line) → `taxable = net − discount` → `vat = taxable × rate` → `lineTotal = taxable + vat`. Order totals = sums of lines. Discount is applied **before** VAT.
+- All money is integer minor units. Discount and VAT are rounded **per line, half-up**; totals sum the rounded values.
+- The order stores a **snapshot**: unit prices, VAT rate, coupon code and percentage at creation time.
+- Pricing logic lives only on the server (`pricing.service.ts`, pure functions). The frontend never calculates money; it calls the quote endpoint.
+
+Worked example (use as a test case): Aoife (IE/EUR, `HOME15` furniture) buys Oak Dining Table (64900) + Headphones (28999):
+Table: net 64900, discount 9735, taxable 55165, VAT 12688, total 67853. Headphones: net 28999, discount 0, VAT 6670, total 35669. **Order: net 93899, discount 9735, VAT 19358, total 103522 (€1,035.22).**
+
+## Coupons (agreed)
+
+- At most **one coupon per order**; looked up within the customer's own coupons.
+- `expired: true` → rejected.
+- Category coupon applies only to lines of that category; if no line matches → reject with a clear message (e.g. "This coupon applies to furniture only"). `category: null` → applies to all lines.
+- **Single-use with reservation**: reserved when the order is created (cannot be in two active orders at once), released when the order expires, consumed (`expired = true`) when paid, stays consumed after a refund.
+
+## Stock (agreed)
+
+- Reserved **at order creation** with an atomic conditional decrement (enough stock, or `allowSellingWhenOutOfStock`). Two customers buying the last Monitor → exactly one succeeds.
+- Released when the order expires or is refunded.
+
+## Customer counters (agreed)
+
+- Paid → `completedOrdersCount + 1`; expired → `abandonedOrdersCount + 1`; refunded → `completedOrdersCount − 1`.
+- Updated in the same transaction as the status change (never double-counted).
+- No blocking based on abandoned orders (no such rule in requirements) – documented assumption.
+
+## Architecture (agreed)
+
+Components:
+- **Web app** (React): UI, browser cart, calls the API. No business logic.
+- **API** (Express, stateless, N instances): validates input, runs services, writes to the DB.
+- **PostgreSQL**: single source of truth – orders, stock, coupons, payment attempts, **outbox** table, notification status.
+- **Redis + BullMQ**: job queue (retries with exponential backoff, repeatable jobs, failed-job retention, Bull Board dashboard).
+- **Worker** (separate process, same codebase, `src/worker.ts`): outbox relay, order expiry, email sending, refund processing. Scales independently.
+- **Email provider**: Mailpit locally (SMTP catcher, UI at :8025) + `EMAIL_FAILURE_RATE` env to inject failures and demonstrate retries.
+- **Payment provider**: `FakePaymentProvider` behind an interface.
+
+Key mechanisms:
+1. **Atomic DB operations** for stock, coupon reservation and status transitions (conditional updates / transactions).
+2. **Transactional outbox**: on payment success, `PAID` and an outbox row ("send confirmation for order X") are written in the same transaction; the relay publishes to BullMQ. Avoids losing emails if Redis is down at commit time. Payment completes immediately; email is async.
+3. **Email retries**: exponential backoff, max attempts, then kept as failed and re-drivable. Notification status stored in DB → retries never send duplicates.
+4. **Expiry**: a BullMQ **repeatable job every ~15s** marks `PENDING` orders past `expires_at` as `EXPIRED`, releases stock and coupon, increments abandoned count. Runs once across all workers; survives restarts because `expires_at` is in the DB. The payment endpoint also checks `expires_at`, so the sweep delay never allows a late payment.
+5. Refunds go through the same outbox/queue path.
+6. Planned: idempotency for "Place order" and "Pay" (protect against double clicks), e.g. an `Idempotency-Key` header.
+
+Local vs production (for the docs): locally real Postgres/Redis/Mailpit via Docker Compose, fake payment provider, logs + Bull Board. In production: managed Postgres/Redis, multiple API and worker instances behind a load balancer, real payment provider with webhooks, real email provider (SES/SendGrid), metrics/alerts/tracing, secrets management, CI/CD.
+
+## Tech stack (agreed)
+
+- pnpm monorepo with three clearly separated parts plus shared types (Luka's requirement: backend, frontend and database must stay separate): `backend/` (`@fena/backend`), `frontend/` (`@fena/frontend`), `database/` (everything DB-related), `shared/` (`@fena/shared` – shared types/Zod schemas, consumed as TS source via `exports`).
+- Backend: Node 22, TypeScript, **Express 5** (chosen for familiarity/readability), **Zod** validation, **Prisma** (to add), **BullMQ** + Redis (to add), nodemailer → Mailpit (to add).
+- Frontend: React 19, Vite, TanStack Query, React Router, Tailwind v4. Vite proxies `/api` → `http://localhost:3000`.
+- Tests: Vitest + Supertest; integration tests against a real Postgres.
+- Infra: root `docker-compose.yml` with postgres:16 (mounts `database/init` → creates `fena` + `fena_test` DBs), redis:7, mailpit.
+
+## Code structure and conventions
+
+```
+database/
+  init/            SQL run by the Postgres container on first start (creates fena_test)
+  seed-data/       customers.json, products.json
+  (planned) prisma/schema.prisma, migrations/, seed.ts – Prisma client generated for the backend
+shared/src/        types/constants used by backend and frontend
+frontend/src/      React app (pages/, lib/api.ts)
+backend/
+  src/
+    server.ts        API entrypoint (listen + graceful shutdown)
+    worker.ts        worker entrypoint
+    app.ts           createApp() – used by server and tests
+    config.ts        env parsed with Zod (fail fast)
+    routes/          URL → controller only
+    controllers/     validate input (Zod), call service, map to HTTP response
+    services/        all business logic; never import express or use req/res
+      pricing.service.ts  order.service.ts  payment.service.ts  refund.service.ts
+    jobs/            queues.ts, outbox-relay.ts, expire-orders.job.ts, send-email.job.ts, process-refund.job.ts
+    providers/       payment.provider.ts (fake), email.provider.ts (SMTP + failure injection)
+    middleware/      validate.ts, error-handler.ts
+    errors/          domain errors (e.g. CouponNotApplicableError → 422), mapped in error-handler
+  tests/
+```
+
+- Routes → controllers → services. Thin controllers. Services are reused by the worker and tested directly.
+- Prisma used directly in services (no repository layer – deliberate, documented).
+- Money: integers in minor units only, never floats for stored amounts.
+- Errors: consistent JSON shape `{ error: { code, message } }`.
+
+## Current status
+
+- [x] Requirements analysed, flow, statuses, pricing, coupons, stock and architecture agreed
+- [x] Seed data created (`customers.json`, `products.json`)
+- [x] GitHub repo created: `fena-test-task`
+- [x] Monorepo skeleton (root package.json + pnpm-workspace, tsconfig.base, .gitignore, .nvmrc, .env.example, docker-compose; backend with Express app/server/worker/config/error-handler + health test; frontend with Vite/React/Tailwind/Router/Query; shared package). Restructured from apps/packages into `backend/`, `frontend/`, `database/`, `shared/` at Luka's request. Notes: pnpm 10 pinned via `packageManager`; Node 22.12's bundled corepack fails signature check → install pnpm with `npm i -g pnpm@10`. API runs TS via `tsx` (dev and start) and typechecks with `tsc --noEmit` (TypeScript 7), so `@fena/shared` can stay TS source. `.env` lives in repo root and is loaded by `config.ts` via `process.loadEnvFile`.
+- [ ] **Next: database schema (Prisma) and list of API endpoints** – propose to Luka before implementing
+- [ ] Seed script
+- [ ] Pricing service + unit tests (incl. worked example and rounding)
+- [ ] Orders API: quote, create (stock + coupon reservation), list by email, details
+- [ ] Payments: attempts, success/fail, conditional transition, outbox
+- [ ] Worker: outbox relay, expiry job, email job with retries, refund job
+- [ ] Refunds
+- [ ] Frontend screens (email → catalog → cart/create order → payment → my orders), responsive
+- [ ] Integration tests (last-item concurrency, payment vs expiry race, email failure does not affect payment, expired coupon, category coupon, missing currency price, unknown email)
+- [ ] Docs: README sections, architecture diagram (`docs/`), decisions, assumptions, limitations, production readiness, AI usage
+
+Rough schedule: Sat – schema, seed, pricing + tests · Sun – orders API · Mon – payments, expiry, worker, outbox · Tue – refunds + frontend · Wed – frontend, integration tests · Thu – docs, diagram, review · Fri 11 Dec – buffer and submission.
+
+## Assumptions to record in the README
+
+- Seed data created by us (confirmed by Fena).
+- Customer identifies by email (no auth); "My orders" filtered by email.
+- Order exists before payment; 10-minute window; failed attempts can be retried within it.
+- Stock and coupon reserved at order creation; released on expiry; stock released on refund.
+- Coupons single-use, one per order, per-customer lookup, category coupons require a matching line.
+- Discount before VAT; per-line half-up rounding; standard VAT GB 20% / IE 23%; catalog shows VAT-inclusive prices.
+- Products without a price in the customer's currency are not orderable.
+- Counters: completed on paid (−1 on refund), abandoned on expiry; no blocking rules.
+- Refund is full only and asynchronous; coupon stays consumed after refund.

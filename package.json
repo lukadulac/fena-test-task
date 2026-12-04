@@ -1,0 +1,18 @@
+{
+  "name": "fena-orders",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @fena/backend --filter @fena/frontend --parallel dev",
+    "dev:worker": "pnpm --filter @fena/backend dev:worker",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down"
+  }
+}

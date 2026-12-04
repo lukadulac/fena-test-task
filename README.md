@@ -1,0 +1,144 @@
+# Fena – Orders Module
+
+Orders module for an existing e-commerce project: order creation with coupons and VAT, simulated payments with a 10-minute expiry, asynchronous confirmation emails with retries, full refunds and order management.
+
+> Work in progress – sections marked _TODO_ are filled in as the implementation progresses.
+
+## Tech stack
+
+pnpm monorepo · Node 22 · TypeScript · Express 5 · Zod · PostgreSQL · Redis + BullMQ · React 19 + Vite + TanStack Query + React Router + Tailwind v4 · Vitest + Supertest
+
+```
+backend/    REST API (src/server.ts) and background worker (src/worker.ts)
+frontend/   React app
+database/   PostgreSQL (Docker init scripts), seed data; schema and migrations
+shared/     Types and constants shared by backend and frontend (consumed as TS source)
+docs/       Architecture diagram and notes
+```
+
+## Setup
+
+Requirements: Node 22.12+ (`.nvmrc`), pnpm 10 (`npm i -g pnpm@10`), Docker.
+
+```bash
+cp .env.example .env
+pnpm install
+pnpm infra:up        # Postgres :5432, Redis :6379, Mailpit SMTP :1025 / UI http://localhost:8025
+
+pnpm dev             # API http://localhost:3000 + web http://localhost:5173
+pnpm dev:worker      # background worker (separate terminal)
+
+pnpm test            # automated tests
+pnpm typecheck
+```
+
+## Demo data
+
+Seed data was created for this task (confirmed by Fena) and lives in `database/seed-data/`. Each record covers a specific case. There is no password; you identify yourself with one of these emails.
+
+| Email | Country / currency | Coupons | Use it to check |
+|---|---|---|---|
+| `oliver.bennett@example.com` | GB / GBP | `WELCOME10` (10%, all) · `SUMMER25` (expired) | Basic GB flow, expired coupon rejected |
+| `aoife.murphy@example.com` | IE / EUR | `HOME15` (15%, furniture) · `TECH20` (expired) | Category coupon, IE VAT 23%, worked example below |
+| `harry.clarke@example.com` | **GB / EUR** | `TECH20` (20%, electronics) | Country and currency differ: GB VAT on EUR prices |
+| `siobhan.walsh@example.com` | **IE / GBP** | none | IE VAT on GBP prices, order without a coupon |
+| `emily.carter@example.com` | GB / GBP | `COMEBACK5` (5%, all) | 6 abandoned orders, 0 completed; ordering is not blocked |
+| `conor.byrne@example.com` | IE / EUR | `WELCOME10`, `HOME15`, `TECH20` (all valid) | Several coupons; only one per order |
+
+The same code (e.g. `TECH20`) is expired for Aoife but valid for Harry and Conor, so coupons are always looked up per customer.
+
+| Product | GBP / EUR (excl. VAT) | Stock | Use it to check |
+|---|---|---|---|
+| Oak Dining Table · Office Chair | 549.00 / 649.00 · 189.99 / 219.99 | 12 · 25 | Furniture category coupon |
+| Noise-Cancelling Headphones | 249.99 / 289.99 | 40 | Electronics category coupon |
+| 27" 4K Monitor | 329.99 / 379.99 | **1** | Two customers buy the last item: only one succeeds |
+| Walnut Bookshelf | 239.50 / – | 8 | **GBP only**: not available to EUR customers |
+| Smart Desk Lamp | – / 59.95 | 30 | **EUR only**: not available to GBP customers |
+| Mechanical Keyboard | 119.99 / 139.99 | **0** | Out of stock, cannot be sold |
+| Modular Sofa | 1,299.00 / 1,499.00 | **0** | Out of stock but sellable (`allowSellingWhenOutOfStock`) |
+| Cotton Tote Bag | 9.99 / 11.99 | 200 | No category: only all-category coupons apply |
+| Gift Card Sleeve | 3.33 / 4.17 | 3 | Odd prices for rounding |
+
+**Worked example** (also an automated test): Aoife (IE, EUR, `HOME15`) buys Oak Dining Table + Headphones.
+
+| Line | Net | Discount | VAT 23% | Total |
+|---|---:|---:|---:|---:|
+| Oak Dining Table (furniture) | 649.00 | 97.35 | 126.88 | 678.53 |
+| Headphones (electronics, coupon does not apply) | 289.99 | 0.00 | 66.70 | 356.69 |
+| **Order** | **938.99** | **97.35** | **193.58** | **€1,035.22** |
+
+## Architecture
+
+_TODO_ – diagram in `docs/`, what is implemented / simulated / needed for production.
+
+## Technical decisions
+
+| Decision | Why | Trade-off |
+|---|---|---|
+| **PostgreSQL is the single source of truth** (orders, stock, coupons, payment attempts, outbox, notification status) | Transactions and conditional updates give correctness under concurrency; state survives restarts | Redis/queues hold no business state, so the DB has to be reachable for anything to happen |
+| **Atomic conditional updates** for every status transition, stock and coupon reservation (e.g. `PENDING → PAID` only if still `PENDING` and `expires_at > now()`) | Prevents overselling the last item and solves the payment-vs-expiry race without application-level locks; works across many API instances | Logic is partly in SQL `WHERE` clauses, which must be tested with a real database |
+| **Transactional outbox** for side effects (confirmation email, refund) | `PAID` and "send email for order X" are committed together, so no email is lost if Redis is down at that moment; payment response never waits for email | Extra table and a relay process; delivery is at-least-once, so email sending must be idempotent (notification status in DB) |
+| **Redis + BullMQ** for background jobs | Retries with exponential backoff, repeatable jobs, failed-job retention and a dashboard (Bull Board) out of the box | One more piece of infrastructure to run |
+| **Separate worker process** (`src/worker.ts`, same codebase as the API) | Background work runs independently of API requests and of the browser; API and workers scale separately | Two processes to deploy and monitor |
+| **Expiry by a repeatable sweep job (every ~15 s)** + deadline check in the payment endpoint | Works with no customer activity, survives restarts (`expires_at` is in the DB), runs once across all workers; the payment check means a sweep delay can never allow a late payment | An order may show `PENDING` for a few seconds after its deadline until the sweep runs |
+| **Asynchronous refund** (`REFUND_PENDING` → worker → `REFUNDED`) | Mirrors real payment providers, where refunds are not instant; uses the same outbox/queue path | The UI must show an intermediate status |
+| **Pricing only on the server** (pure functions in `pricing.service.ts`), quote endpoint for the review step | One implementation of money rules, easy to unit test; the frontend cannot show a total different from what is charged | An extra request when the cart changes |
+| **Integer minor units, per-line half-up rounding**, prices/VAT/coupon snapshotted on the order | No floating-point errors; later price or coupon changes do not alter existing orders | Totals can differ by a cent from rounding the order total once; this is the documented rule |
+| **Cart only in the browser**; the order is created on "Place order" | No server state for carts that are never bought; stock is reserved only for real orders | Cart is not shared across devices |
+| **Identification by email, no authentication** | Authentication is out of scope; the email is required anyway to create an order | Anyone who knows an email can see its orders (see Limitations) |
+| **Express 5 + Zod**, routes → controllers → services | Familiar and readable; Express 5 forwards async errors; Zod validates input and env at the boundary; services are reused by the worker and tested directly | Less built-in structure than e.g. NestJS, so conventions are documented instead |
+| **Prisma used directly in services** (no repository layer) | Less indirection for a module of this size | Services depend on Prisma; a repository layer could be introduced if the module grows |
+| **pnpm monorepo**: `backend/`, `frontend/`, `database/`, `shared/` | Clear separation; `shared/` holds the API contract (types, Zod schemas) so frontend and backend cannot drift. No business logic in `shared/` | Workspace setup is slightly more complex than separate projects |
+| **TypeScript run with `tsx`**, typechecked with `tsc` | No build step; `shared/` is consumed as TS source | Production would add a bundling step (see Production readiness) |
+| **Fake payment provider behind an interface**, Mailpit + `EMAIL_FAILURE_RATE` for email | Real providers are out of scope; failure injection demonstrates retries locally | Webhooks and provider-specific errors are not exercised |
+
+## Business assumptions
+
+Rules that were unclear in the brief and how we decided them.
+
+**Customer and catalog**
+- The customer identifies by email before browsing (no login, no password). An unknown email is rejected. "My orders" shows the orders of that email.
+- Prices depend on the customer: order currency = `customer.orderCurrency`, VAT rate = `customer.deliveryCountry`. A GB customer may pay in EUR and an IE customer in GBP.
+- The catalog shows prices **including VAT** in the customer's currency. A product without a price in that currency is shown as "Not available in your region" and cannot be ordered (the API rejects it too).
+- An out-of-stock product can be ordered only if `allowSellingWhenOutOfStock` is true.
+
+**Pricing**
+- Standard VAT of the delivery country applies to all products: **GB 20%, IE 23%** (kept in config).
+- Seed prices are in minor units and exclude VAT. Calculation is per line: net → discount → VAT on the discounted amount → line total. **The discount is applied before VAT.**
+- Discount and VAT are rounded **per line, half-up**; order totals are the sums of the rounded line values.
+- The order stores a snapshot of unit prices, VAT rate, coupon code and percentage at creation time.
+
+**Coupons**
+- At most **one coupon per order**, looked up in the customer's own coupons.
+- An expired coupon is rejected.
+- A category coupon discounts only lines of that category. If no line matches, it is rejected with a clear message. A coupon with no category applies to all lines.
+- Coupons are **single-use**: reserved when the order is created (cannot be used in two active orders), released if the order expires, consumed when paid, and **not returned after a refund**.
+
+**Orders and payments**
+- The order is created before payment ("Place order"), with status `PENDING`; stock and coupon are reserved at that moment.
+- The customer has **10 minutes** to pay. A failed payment does not end the order; it can be retried until the deadline. After the deadline the order becomes `EXPIRED`, and stock and coupon are released.
+- Payment status: `PENDING` → `PAID` | `EXPIRED`; `PAID` → `REFUND_PENDING` → `REFUNDED`. Order status: `AWAITING_PAYMENT` → `CONFIRMED` → `REFUNDED`, or `AWAITING_PAYMENT` → `CANCELLED`.
+- The confirmation email is sent after a successful payment. Email failures never change the payment or order status.
+
+**Refunds**
+- Only full refunds of paid orders. The refund is processed asynchronously. Stock is returned on refund.
+
+**Customer counters**
+- Paid → `completedOrdersCount + 1`; expired → `abandonedOrdersCount + 1`; refunded → `completedOrdersCount − 1`. Updated in the same transaction as the status change.
+- A high abandoned count does **not** block ordering (no such rule in the brief).
+
+## Limitations
+
+_TODO_
+
+## Production readiness
+
+_TODO_
+
+## Testing
+
+_TODO_ – which scenarios are covered and why.
+
+## AI-assisted development
+
+_TODO_
