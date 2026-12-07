@@ -1,21 +1,23 @@
 import { config } from "./config";
 import { prisma } from "./db";
+import { startDashboard } from "./jobs/dashboard";
+import { startEmailWorker } from "./jobs/email.worker";
+import { startMaintenanceWorker } from "./jobs/maintenance.worker";
+import { createQueues, registerSchedulers } from "./jobs/queues";
 
-/**
- * Worker entrypoint – a separate process from the API, same codebase.
- * It will run background jobs (BullMQ): outbox relay, order expiry sweep,
- * confirmation emails and refund processing. Jobs are not implemented yet;
- * for now the process only starts, stays alive and shuts down cleanly.
- */
-console.log(`Worker started (env: ${config.NODE_ENV}). No jobs registered yet.`);
+const queues = createQueues();
+await registerSchedulers(queues);
+const workers = [startMaintenanceWorker(queues), startEmailWorker()];
 
-// Keeps the process alive until real queue workers are registered.
-const keepAlive = setInterval(() => {}, 60_000);
+const dashboard = startDashboard(queues, config.WORKER_DASHBOARD_PORT);
+
+console.log(`Worker started (env: ${config.NODE_ENV}, queue prefix: ${config.QUEUE_PREFIX})`);
 
 async function shutdown(signal: string) {
-  console.log(`${signal} received, shutting down worker...`);
-  // Later: await worker.close() for each BullMQ worker so running jobs finish.
-  clearInterval(keepAlive);
+  console.log(`${signal} received, finishing running jobs...`);
+  dashboard.close();
+  await Promise.all(workers.map((worker) => worker.close()));
+  await Promise.all(Object.values(queues).map((queue) => queue.close()));
   await prisma.$disconnect();
   process.exit(0);
 }

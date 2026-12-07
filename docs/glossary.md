@@ -31,5 +31,12 @@ Terms used the same way in code, API, UI, emails and docs.
 | **Notification** | Delivery state of an email (e.g. the order confirmation), so retries never send it twice. Created together with the payment. |
 | **Confirmation email** | Sent after a successful payment only: HTML order summary plus a PDF demo invoice. Its status is shown in the order details (`confirmationEmail`). |
 | **Demo invoice** | PDF attached to the confirmation email, clearly marked "DEMO INVOICE" with demo seller data – not a legal VAT invoice. |
+| **Worker** | Separate process (same codebase as the API) that runs background jobs from Redis/BullMQ: expiry schedule, outbox relay, emails. Scales independently of the API. |
+| **Job scheduler** | A BullMQ schedule stored in Redis (`expire-orders` every 15 s, `relay-outbox` every 2 s). Survives restarts; each tick runs on one worker. |
+| **Outbox relay** | Job that moves unpublished outbox events into a queue (`jobId` = event id, so each event becomes one job) and marks them published. |
+| **Temporary / permanent email failure** | Temporary (timeout, connection, SMTP `4xx`, simulated outage) is retried with backoff; permanent (SMTP `5xx`, e.g. mailbox does not exist) fails the notification at once. |
+| **Re-drive** | Support command (`pnpm redrive:emails`) that queues `FAILED` confirmations, and `PENDING` ones stuck for over 15 minutes, again after the cause was fixed. |
+| **At-least-once delivery** | An email is never lost, but a crash right after sending can cause one duplicate. Chosen over at-most-once, which could lose emails. |
+| **Bull Board** | Local dashboard of queues and jobs (`http://localhost:3001/queues`), served by the worker, not by the public API. |
 | **Minor units** | Integer money in pence / cents. `103522` = €1,035.22. All amounts are stored and calculated this way. |
 | **Basis points (bps)** | VAT rate as an integer: `2000` = 20%, `2300` = 23%. |
