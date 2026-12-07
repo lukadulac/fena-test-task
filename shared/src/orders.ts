@@ -93,3 +93,20 @@ export interface OrderDetails {
   paymentAttempts: PaymentAttemptInfo[];
   actions: OrderAction[];
 }
+
+export interface OrderSummary {
+  id: string;
+  number: number;
+  createdAt: string;
+  paymentStatus: PaymentStatus;
+  orderStatus: OrderStatus;
+  currency: Currency;
+  totalMinor: number;
+  itemCount: number;
+  expiresAt: string;
+  actions: OrderAction[];
+}
+
+export interface OrdersListResponse {
+  orders: OrderSummary[];
+}

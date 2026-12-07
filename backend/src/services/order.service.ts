@@ -1,10 +1,11 @@
 import type { Customer, Order, OrderItem, PaymentAttempt } from "@fena/database";
-import type { CreateOrderRequest, OrderAction, OrderDetails, QuoteLine } from "@fena/shared";
+import type { CreateOrderRequest, OrderAction, OrderDetails, OrdersListResponse, QuoteLine } from "@fena/shared";
 import { prisma } from "../db";
 import { CouponInUseError, InsufficientStockError, OrderNotFoundError } from "../errors/domain-errors";
 import { quoteOrder } from "./quote.service";
 
 export const PAYMENT_WINDOW_MS = 10 * 60_000;
+export const ORDER_LIST_LIMIT = 50;
 
 type OrderWithRelations = Order & { items: OrderItem[]; paymentAttempts: PaymentAttempt[] };
 
@@ -81,6 +82,31 @@ export async function getOrder(customer: Customer, orderId: string): Promise<Ord
   });
   if (!order) throw new OrderNotFoundError();
   return toOrderDetails(order, new Date());
+}
+
+export async function listOrders(customer: Customer): Promise<OrdersListResponse> {
+  const orders = await prisma.order.findMany({
+    where: { customerId: customer.id },
+    orderBy: [{ createdAt: "desc" }, { number: "desc" }],
+    take: ORDER_LIST_LIMIT,
+    include: { _count: { select: { items: true } } },
+  });
+  const now = new Date();
+
+  return {
+    orders: orders.map((order) => ({
+      id: order.id,
+      number: order.number,
+      createdAt: order.createdAt.toISOString(),
+      paymentStatus: order.paymentStatus,
+      orderStatus: order.orderStatus,
+      currency: order.currency,
+      totalMinor: order.totalMinor,
+      itemCount: order._count.items,
+      expiresAt: order.expiresAt.toISOString(),
+      actions: actionsFor(order, now),
+    })),
+  };
 }
 
 export function actionsFor(order: Pick<Order, "paymentStatus" | "expiresAt">, now: Date): OrderAction[] {
