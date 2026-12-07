@@ -64,6 +64,14 @@ describe("GET /api/products", () => {
     expect(byId(res.body, "prd_002")?.stockLeft).toBeNull();
   });
 
+  it("does not show stockLeft for a product that can be backordered without limit", async () => {
+    await prisma.product.update({ where: { id: "prd_008" }, data: { inStock: 3 } });
+
+    const res = await products(OLIVER);
+
+    expect(byId(res.body, "prd_008")).toMatchObject({ availability: "IN_STOCK", stockLeft: null });
+  });
+
   it("keeps a backordered product orderable when its stock is below zero", async () => {
     await prisma.product.update({ where: { id: "prd_008" }, data: { inStock: -3 } });
 

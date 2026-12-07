@@ -137,4 +137,27 @@ describe("concurrent orders – conflict detected inside the transaction", () =>
     expect(await prisma.order.count()).toBe(1);
     expect(await prisma.orderItem.count()).toBe(0);
   });
+
+  it("reports an expired coupon when it was used up by a paid order after the quote passed", async () => {
+    const { response } = await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Coupon" WHERE "customerId" = 'cus_001' AND code = 'WELCOME10' FOR UPDATE`;
+        const response = placeOrder(OLIVER, { items: items(["prd_002", 1]), couponCode: "WELCOME10" }).then((res) => res);
+        await waitUntilARequestWaitsForALock();
+        await tx.coupon.update({
+          where: { customerId_code: { customerId: "cus_001", code: "WELCOME10" } },
+          data: { expired: true },
+        });
+        return { response };
+      },
+      { timeout: 10_000 },
+    );
+
+    const res = await response;
+
+    expect(res.status).toBe(422);
+    expect(res.body.error.code).toBe("COUPON_EXPIRED");
+    expect(await stockOf("prd_002")).toBe(25);
+    expect(await prisma.order.count()).toBe(0);
+  });
 });

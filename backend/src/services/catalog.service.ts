@@ -31,7 +31,10 @@ export async function listProducts(customer: Customer): Promise<ProductsResponse
         category: product.category,
         availability,
         unitPriceInclVatMinor: unitPriceMinor === null ? null : unitPriceInclVat(unitPriceMinor, vatRateBps),
-        stockLeft: availability === "IN_STOCK" && product.inStock <= LOW_STOCK_THRESHOLD ? product.inStock : null,
+        stockLeft:
+          availability === "IN_STOCK" && !product.allowSellingWhenOutOfStock && product.inStock <= LOW_STOCK_THRESHOLD
+            ? product.inStock
+            : null,
       };
     }),
   };

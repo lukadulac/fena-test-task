@@ -1,7 +1,7 @@
-import type { Customer, Order, OrderItem, PaymentAttempt } from "@fena/database";
+import type { Customer, Order, OrderItem, PaymentAttempt, Prisma } from "@fena/database";
 import type { CreateOrderRequest, OrderAction, OrderDetails, OrdersListResponse, QuoteLine } from "@fena/shared";
 import { prisma } from "../db";
-import { CouponInUseError, InsufficientStockError, OrderNotFoundError } from "../errors/domain-errors";
+import { CouponExpiredError, CouponInUseError, InsufficientStockError, OrderNotFoundError } from "../errors/domain-errors";
 import { quoteOrder } from "./quote.service";
 
 export const PAYMENT_WINDOW_MS = 10 * 60_000;
@@ -11,12 +11,14 @@ type OrderWithRelations = Order & { items: OrderItem[]; paymentAttempts: Payment
 
 const withRelations = {
   items: { orderBy: { productId: "asc" } },
-  paymentAttempts: { orderBy: { createdAt: "asc" } },
-} as const;
+  paymentAttempts: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+} satisfies Prisma.OrderInclude;
 
 export async function placeOrder(customer: Customer, request: CreateOrderRequest): Promise<OrderDetails> {
   const quote = await quoteOrder(customer, request);
-  const linesInLockOrder = [...quote.lines].sort((a, b) => a.productId.localeCompare(b.productId));
+  const linesInLockOrder = [...quote.lines].sort((a, b) =>
+    a.productId < b.productId ? -1 : a.productId > b.productId ? 1 : 0,
+  );
 
   const order = await prisma.$transaction(async (tx) => {
     for (const line of linesInLockOrder) {
@@ -66,7 +68,12 @@ export async function placeOrder(customer: Customer, request: CreateOrderRequest
         where: { customerId: customer.id, code: quote.coupon.code, expired: false, reservedByOrderId: null },
         data: { reservedByOrderId: created.id },
       });
-      if (reserved.count === 0) throw new CouponInUseError(quote.coupon.code);
+      if (reserved.count === 0) {
+        const coupon = await tx.coupon.findUniqueOrThrow({
+          where: { customerId_code: { customerId: customer.id, code: quote.coupon.code } },
+        });
+        throw coupon.expired ? new CouponExpiredError(coupon.code) : new CouponInUseError(coupon.code);
+      }
     }
 
     return created;

@@ -123,7 +123,7 @@ type CatalogProduct = {
   id: string; name: string; shortDescription: string; category: Category | null;
   availability: Availability;
   unitPriceInclVatMinor: number | null;     // null when NOT_AVAILABLE_IN_REGION
-  stockLeft: number | null;                 // 1–5 when IN_STOCK, otherwise null
+  stockLeft: number | null;                 // 1–5 when IN_STOCK and not backorderable, otherwise null
 };
 type ProductsResponse = { currency: Currency; vatRateBps: number; products: CatalogProduct[] };
 ```
