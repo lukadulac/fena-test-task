@@ -7,20 +7,12 @@ import { prisma } from "../src/db";
 import { startMaintenanceWorker } from "../src/jobs/maintenance.worker";
 import { createQueues, EXPIRE_ORDERS_EVERY_MS, JOB_NAMES, RELAY_OUTBOX_EVERY_MS, registerSchedulers } from "../src/jobs/queues";
 import { resetDatabase } from "./helpers/database";
+import { waitFor } from "./helpers/wait";
 
 const app = createApp();
 
 let queues: ReturnType<typeof createQueues>;
 let worker: Worker | undefined;
-
-async function waitFor(check: () => Promise<boolean>, timeoutMs = 4_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error("Condition not met in time");
-}
 
 async function emptyQueue(queue: Queue) {
   await queue.obliterate({ force: true });
