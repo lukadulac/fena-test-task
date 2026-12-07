@@ -5,7 +5,7 @@ import { CUSTOMER_EMAIL_HEADER } from "@fena/shared";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { startMaintenanceWorker } from "../src/jobs/maintenance.worker";
-import { createQueues, EXPIRE_ORDERS_EVERY_MS, JOB_NAMES, registerSchedulers } from "../src/jobs/queues";
+import { createQueues, EXPIRE_ORDERS_EVERY_MS, JOB_NAMES, RELAY_OUTBOX_EVERY_MS, registerSchedulers } from "../src/jobs/queues";
 import { resetDatabase } from "./helpers/database";
 
 const app = createApp();
@@ -43,15 +43,18 @@ afterAll(async () => {
 });
 
 describe("maintenance queue", () => {
-  it("schedules order expiry every 15 seconds, once, even when registered again after a restart", async () => {
+  it("schedules expiry every 15 s and the outbox relay every 2 s, once, even when registered again after a restart", async () => {
     await registerSchedulers(queues);
     await registerSchedulers(queues);
 
     const schedulers = await queues.maintenance.getJobSchedulers();
 
-    expect(schedulers).toHaveLength(1);
-    expect(schedulers[0]).toMatchObject({ key: JOB_NAMES.expireOrders, every: EXPIRE_ORDERS_EVERY_MS });
+    expect(schedulers.map(({ key, every }) => ({ key, every })).sort((a, b) => a.key.localeCompare(b.key))).toEqual([
+      { key: JOB_NAMES.expireOrders, every: 15_000 },
+      { key: JOB_NAMES.relayOutbox, every: 2_000 },
+    ]);
     expect(EXPIRE_ORDERS_EVERY_MS).toBe(15_000);
+    expect(RELAY_OUTBOX_EVERY_MS).toBe(2_000);
   });
 
   it("expires an overdue order in the background, with no request from the customer", async () => {
@@ -61,7 +64,7 @@ describe("maintenance queue", () => {
       .send({ items: [{ productId: "prd_004", quantity: 1 }] });
     await prisma.order.update({ where: { id: placed.body.id }, data: { expiresAt: new Date(Date.now() - 1_000) } });
 
-    worker = startMaintenanceWorker();
+    worker = startMaintenanceWorker(queues);
     await queues.maintenance.add(JOB_NAMES.expireOrders, {});
 
     await waitFor(async () => {

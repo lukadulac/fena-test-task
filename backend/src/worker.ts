@@ -5,7 +5,7 @@ import { createQueues, registerSchedulers } from "./jobs/queues";
 
 const queues = createQueues();
 await registerSchedulers(queues);
-const workers = [startMaintenanceWorker()];
+const workers = [startMaintenanceWorker(queues)];
 
 console.log(`Worker started (env: ${config.NODE_ENV}, queue prefix: ${config.QUEUE_PREFIX})`);
 

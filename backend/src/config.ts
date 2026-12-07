@@ -18,6 +18,7 @@ const envSchema = z.object({
   EMAIL_FAILURE_RATE: z.coerce.number().min(0).max(1).default(0),
   PAYMENT_WINDOW_MINUTES: z.coerce.number().int().positive().default(10),
   QUEUE_PREFIX: z.string().min(1).default("fena"),
+  EMAIL_RETRY_BASE_DELAY_MS: z.coerce.number().int().positive().default(5_000),
 });
 
 export type Config = z.infer<typeof envSchema>;
