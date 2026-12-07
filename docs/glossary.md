@@ -18,13 +18,18 @@ Terms used the same way in code, API, UI, emails and docs.
 | **Reservation** | Stock and coupon taken by an order when it is placed, so no one else can take them. Released when the order expires (stock also on refund). |
 | **Usable coupon** | A customer's coupon that is not expired and not reserved by another order. |
 | **Payment window** | The 10 minutes after order creation in which it can be paid. Ends at `expiresAt`; the server is the authority, the browser countdown is display only. |
-| **Payment attempt** | One "Pay" click: `SUCCEEDED` or `FAILED` (with a reason). An order can have several; a failed attempt doesn't end the order. |
+| **Payment attempt** | One charge sent to the payment provider: `SUCCEEDED` or `FAILED` (with a reason). An order can have several; a failed attempt doesn't end the order. A "Pay" rejected before reaching the provider (expired, already paid) is not an attempt. |
+| **Payment provider** | The service that moves money. Here a `FakePaymentProvider` behind the `PaymentProvider` interface; it returns the outcome the customer chose. |
+| **Payment outcome** | What the customer simulates on the payment screen: `SUCCESS` or `FAILURE`. |
+| **Provider reference** | The provider's id for a successful charge (`fake_…`), stored on the attempt; a refund would use it. |
 | **Payment status** | Money side of the order: `PENDING` → `PAID` / `EXPIRED`; `PAID` → `REFUND_PENDING` → `REFUNDED`. |
 | **Order status** | Fulfilment side of the order: `AWAITING_PAYMENT` → `CONFIRMED` → `REFUNDED`, or `AWAITING_PAYMENT` → `CANCELLED`. |
 | **Action** | Something the customer can do to an order right now, computed by the server: `PAY`, `REQUEST_REFUND`. The UI shows only the buttons the server returns. |
 | **Order again** | Frontend-only: copies an order's lines back into the cart. Not a server action – a new quote checks everything again. |
-| **Expiry sweep** | Background job (~every 15 s) that marks unpaid orders past `expiresAt` as `EXPIRED` and releases their reservations. |
+| **Expiry routine / sweep** | `expireOverdueOrders()`: marks unpaid orders past `expiresAt` as `EXPIRED` / `CANCELLED`, returns their stock and coupon and counts them as abandoned – one short transaction per order. The worker runs it every ~15 s (the sweep). |
 | **Outbox event** | A row written in the same transaction as a status change ("order X was paid"); the worker turns it into a queue job, so side effects are never lost. |
-| **Notification** | Delivery state of an email (e.g. the order confirmation), so retries never send it twice. |
+| **Notification** | Delivery state of an email (e.g. the order confirmation), so retries never send it twice. Created together with the payment. |
+| **Confirmation email** | Sent after a successful payment only: HTML order summary plus a PDF demo invoice. Its status is shown in the order details (`confirmationEmail`). |
+| **Demo invoice** | PDF attached to the confirmation email, clearly marked "DEMO INVOICE" with demo seller data – not a legal VAT invoice. |
 | **Minor units** | Integer money in pence / cents. `103522` = €1,035.22. All amounts are stored and calculated this way. |
 | **Basis points (bps)** | VAT rate as an integer: `2000` = 20%, `2300` = 23%. |

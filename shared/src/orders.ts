@@ -76,6 +76,14 @@ export interface PaymentAttemptInfo {
   createdAt: string;
 }
 
+export const NOTIFICATION_STATUSES = ["PENDING", "SENT", "FAILED"] as const;
+export type NotificationStatus = (typeof NOTIFICATION_STATUSES)[number];
+
+export interface ConfirmationEmailInfo {
+  status: NotificationStatus;
+  sentAt: string | null;
+}
+
 export interface OrderDetails {
   id: string;
   number: number;
@@ -91,6 +99,7 @@ export interface OrderDetails {
   expiresAt: string;
   serverTime: string;
   paymentAttempts: PaymentAttemptInfo[];
+  confirmationEmail: ConfirmationEmailInfo | null;
   actions: OrderAction[];
 }
 
@@ -110,3 +119,12 @@ export interface OrderSummary {
 export interface OrdersListResponse {
   orders: OrderSummary[];
 }
+
+export const PAYMENT_OUTCOMES = ["SUCCESS", "FAILURE"] as const;
+export type PaymentOutcome = (typeof PAYMENT_OUTCOMES)[number];
+
+export const paymentRequestSchema = z.strictObject({
+  outcome: z.enum(PAYMENT_OUTCOMES),
+});
+
+export type PaymentRequest = z.infer<typeof paymentRequestSchema>;

@@ -45,6 +45,8 @@ pnpm db:studio                    # browse data in Prisma Studio
 
 ## Demo data
 
+**To see expiry without waiting 10 minutes**, set `PAYMENT_WINDOW_MINUTES=1` in `.env` and restart the API and the worker. The brief's 10 minutes is the default.
+
 Seed data was created for this task (confirmed by Fena) and lives in `database/seed-data/`. Each record covers a specific case. There is no password; you identify yourself with one of these emails.
 
 | Email | Country / currency | Coupons | Use it to check |
@@ -89,7 +91,8 @@ Every customer endpoint identifies the customer by the `X-Customer-Email` header
 | `POST /api/orders/quote` | Order review for a cart: lines, discount, VAT, totals. Read-only |
 | `POST /api/orders` | Place order: reserves stock and coupon, snapshots prices, starts the 10-minute payment window. `201` with order details |
 | `GET /api/orders` | The customer's 50 most recent orders (summary + actions) |
-| `GET /api/orders/:id` | Order details: lines, totals, statuses, deadline, payment attempts, `actions` (`PAY`, `REQUEST_REFUND`) |
+| `GET /api/orders/:id` | Order details: lines, totals, statuses, deadline, payment attempts, confirmation email status, `actions` (`PAY`, `REQUEST_REFUND`) |
+| `POST /api/orders/:id/payments` | Simulated payment, body `{ "outcome": "SUCCESS" \| "FAILURE" }`. `201` with order details for both outcomes (a declined card is a recorded attempt, not an HTTP error); `422 ORDER_EXPIRED` / `ORDER_NOT_PAYABLE` when the order cannot be paid |
 
 ## Architecture
 
@@ -108,13 +111,18 @@ _TODO_ – diagram in `docs/`, what is implemented / simulated / needed for prod
 | **Asynchronous refund** (`REFUND_PENDING` → worker → `REFUNDED`) | Mirrors real payment providers, where refunds are not instant; uses the same outbox/queue path | The UI must show an intermediate status |
 | **Pricing only on the server** (pure functions in `pricing.service.ts`), quote endpoint for the review step | One implementation of money rules, easy to unit test; the frontend cannot show a total different from what is charged | An extra request when the cart changes |
 | **Integer minor units, per-line half-up rounding**, prices/VAT/coupon snapshotted on the order | No floating-point errors; later price or coupon changes do not alter existing orders | Totals can differ by a cent from rounding the order total once; this is the documented rule |
-| **Double-submit protection: disabled button while the request runs + atomic conditional transitions** (no idempotency keys) | A second "Pay" finds the order already `PAID` and is rejected, so there is never a double payment; a duplicate "Place order" cannot take the same coupon and its order simply expires. Simple and enough for a fake provider | A duplicate order can briefly hold stock. In production, "Place order" and "Pay" would take an `Idempotency-Key` header and pass it on to the payment provider |
+| **Double-submit protection: disabled button while the request runs + atomic conditional transitions** (no idempotency keys) | A second "Pay" waits for the order lock, then finds the order already `PAID` and is rejected before reaching the provider, so there is never a double payment (proven by a test with a slowed provider); a duplicate "Place order" cannot take the same coupon and its order simply expires. Simple and enough for a fake provider | A duplicate order can briefly hold stock. In production, "Place order" and "Pay" would take an `Idempotency-Key` header and pass it on to the payment provider |
 | **"Place order" = quote as a pre-check + one transaction as the authority.** The transaction reserves stock with a conditional update per line (`inStock >= qty` or backorder allowed), inserts the order with its snapshot, then reserves the coupon with a conditional update (`not expired and not reserved`). 0 rows updated → error → everything rolls back | The same code prices the review and the order, so they cannot differ. The conditional `UPDATE` is what makes concurrent orders safe: Postgres locks the row, the second request waits and re-checks the condition against the committed value | A conflict detected only inside the transaction returns the same error as the quote, so the frontend has one way to handle it |
 | **Busy-database errors → `503 TRY_AGAIN`** (Prisma `P2028` transaction timeout, `P2034` write conflict / deadlock), with `Retry-After: 1` | Under a burst of orders for the same product, transactions queue on the row lock; one that waits longer than Prisma's 5 s limit is rolled back. The customer gets a clear "try again" instead of a 500, and nothing is reserved. Verified by holding the Monitor row lock for 7 s | The customer has to retry. In production: a client retry with backoff, and monitoring of how often it happens |
 | **Stock rows are locked in product-id order** (plain string comparison, not locale-aware) | Two orders for the same products always lock them in the same order, so they cannot deadlock each other; the order is the same on every server regardless of locale | None worth mentioning; one `sort` |
 | **Conflicts return `422` with the quote's codes** (`INSUFFICIENT_STOCK`, `COUPON_IN_USE`), not `409` | For the customer it is the same situation whether it is found in the review or at placement; the frontend reacts to `error.code` | Less "pure" HTTP semantics |
 | **The server computes `actions` for each order** (`PAY` while pending and before the deadline, `REQUEST_REFUND` when paid) | Business rules stay on the server; the UI renders only the buttons it receives, and list and details use the same function | The UI cannot show an action the server has not implemented yet |
 | **Order list returns `{ orders }`, the 50 most recent, no pagination** | A demo customer has a handful of orders; the limit keeps the response bounded; the object shape allows adding `nextCursor` later without breaking clients | A customer with more than 50 orders cannot see the older ones (see Production readiness) |
+| **Payment = lock the order row, check, charge, record – in one transaction.** `SELECT … FOR UPDATE` on the order; check `PENDING` and `expiresAt > now()` by the database clock; call the (fake) provider; write the attempt, and on success `PAID`, coupon used up, counter, outbox event and notification | Whoever locks the order first decides. A second "Pay" (double click, second tab) waits and gets `ORDER_NOT_PAYABLE`; the expiry routine waits and skips the paid order. Nobody is ever charged for an order that could not be paid, so no compensation (automatic refund) is needed | A provider call inside a database transaction. Fine with the instant fake. With a slow real provider the transaction could hit Prisma's 5 s timeout *after* the charge succeeded, roll back and answer `503 TRY_AGAIN` – a retry would then charge twice. That is why a real provider must be integrated asynchronously (see Production readiness) |
+| **Expiry as a plain service function** (`expireOverdueOrders()`): up to 100 overdue orders per run, one short transaction per order that claims the order with `SELECT … FOR UPDATE SKIP LOCKED` (still `PENDING` and past the deadline), marks it `EXPIRED` / `CANCELLED`, returns stock, releases the coupon, abandoned count +1 | The worker only schedules it; tests call it directly. Several workers can run it at once – each order is claimed by exactly one. `SKIP LOCKED` means an order being paid right now is skipped instead of waited for, so one slow payment never holds up the rest of the batch; the next run sees it `PAID`. A failing order is logged and the rest continue | A large backlog drains 100 orders per run (~15 s) |
+| **One global lock order**: order row → product rows (by product id) → coupon → customer | Every operation that touches several rows (place order, pay, expire) takes locks in this order, so they cannot deadlock each other | A rule developers must keep when adding new operations |
+| **Deadlines compared with the database clock** (`now()` in SQL) in payment and expiry; `paidAt` is the database time too. The `PENDING → PAID` update repeats both conditions (`PENDING`, `expiresAt > now`) as a safety net. Postgres `now()` is the start time of the transaction, so the deadline is judged when the payment starts: **a payment that began inside the window wins**, even if the provider answers a moment after the deadline | Payment and expiry never disagree about whether the window is still open, whatever the API servers' clocks say | Part of the logic is in SQL |
+| **Failed payment = `201` with the order details**, not an HTTP error | The request was processed and an attempt was recorded; the outcome is data. The frontend renders the same order details for both outcomes | Clients must look at the order, not the status code, to see the outcome |
 | **Cart only in the browser**; the order is created on "Place order" | No server state for carts that are never bought; stock is reserved only for real orders | Cart is not shared across devices |
 | **Identification by email in the `X-Customer-Email` header**, no authentication | Authentication is out of scope; the email is required anyway to create an order. One rule for every customer endpoint; the email stays out of URLs and logs; in production the header is replaced by a token without changing the endpoints | Anyone who knows an email can act as that customer (see Limitations) |
 | **Concurrency tests with real parallel requests and with a held row lock** | `Promise.all` proves the outcome of a race; holding `SELECT … FOR UPDATE` on the Monitor/coupon row makes the request pass the quote and then wait inside its transaction, so the in-transaction check and the rollback are tested deterministically, independent of timing | The lock-based tests are a little more code to read |
@@ -168,7 +176,11 @@ Rules that were unclear in the brief and how we decided them.
 - "My orders" shows the 50 most recent orders.
 - The customer has **10 minutes** to pay. A failed payment does not end the order; it can be retried until the deadline. After the deadline the order becomes `EXPIRED`, and stock and coupon are released.
 - Payment status: `PENDING` → `PAID` | `EXPIRED`; `PAID` → `REFUND_PENDING` → `REFUNDED`. Order status: `AWAITING_PAYMENT` → `CONFIRMED` → `REFUNDED`, or `AWAITING_PAYMENT` → `CANCELLED`.
-- The confirmation email is sent after a successful payment. Email failures never change the payment or order status.
+- The confirmation email is sent after a successful payment only: HTML order summary plus a PDF "DEMO INVOICE" (demo seller details, not a legal VAT invoice). A failed payment is shown on the site only. Email failures never change the payment or order status.
+- A payment attempt is recorded only when the payment provider was actually called. Clicking "Pay" on an expired or already paid order is rejected without an attempt.
+- The amount charged is always the order total stored on the server; the client cannot send an amount.
+- The coupon is used up (`expired = true`) when the order is paid and stays linked to that order.
+- The payment window is configurable (`PAYMENT_WINDOW_MINUTES`, default 10 as required).
 
 **Refunds**
 - Only full refunds of paid orders. The refund is processed asynchronously. Stock is returned on refund.
@@ -183,8 +195,9 @@ Rules that were unclear in the brief and how we decided them.
 - **No cap on backorders.** A product with `allowSellingWhenOutOfStock` can be ordered without limit. In a real shop the product team would own e.g. a `backorderLimit` field; the Orders module would only need to add it to the stock reservation condition.
 
 - **Prices are taken from the pre-check.** If a product price changed in the milliseconds between the quote pre-check and the transaction, the order keeps the earlier price. Product management is out of scope, so prices do not change in this system.
-- **Reservations of unpaid orders are released by the expiry sweep**, which arrives with the worker (next step). Until then an unpaid order keeps its stock and coupon after the deadline (`pnpm db:reset` restores the demo data). With the worker, release happens within one sweep cycle (~15 s) after `expiresAt`; during that time the coupon is still reported as "in use".
-- **`expiresAt` uses the API server's clock** while payment will compare it with the database clock. With NTP-synchronised servers the difference is negligible.
+- **Reservations of unpaid orders are released by the expiry routine** (`expireOverdueOrders()`, implemented and tested). Until the worker schedules it (next step) nothing runs it automatically. With the worker, release happens within one sweep cycle (~15 s) after `expiresAt`; during that time the coupon is still reported as "in use" and payment is already refused.
+- **Expiry failures are only logged.** An order whose expiry keeps failing (e.g. a bug) is retried on every run and logged each time; with 100 such orders the batch would stop making progress. Production would add a metric and an alert on failed expiries.
+- **`expiresAt` is set from the API server's clock** while payment and expiry compare it with the database clock. With NTP-synchronised servers the difference is negligible.
 
 _TODO_ – more limitations are added as the implementation progresses.
 
@@ -193,12 +206,13 @@ _TODO_ – more limitations are added as the implementation progresses.
 - **Order list pagination:** cursor pagination on the order number (`GET /api/orders?cursor=1042` → `nextCursor`), so new orders don't shift pages and large histories stay fast.
 - **Price-change check on "Place order":** the client sends the reviewed `expectedTotalMinor`; the server rejects with `409 PRICE_CHANGED` if it differs. Not needed while prices cannot change.
 - **Idempotency keys** for "Place order" and "Pay" (see Technical decisions).
+- **Real payment provider:** payment becomes asynchronous. The API creates a payment intent with the provider (outside any database transaction) and returns; the provider confirms through a **webhook**, which runs the same conditional `PENDING → PAID` transition. A confirmation that arrives after the order expired triggers an automatic refund. Webhooks are verified by signature and are idempotent by provider reference. Every charge request carries an **`Idempotency-Key`** (e.g. the payment attempt id), so a retried request – after a timeout, a `503 TRY_AGAIN` or a double click – is recognised by the provider and never charges twice. Today the charge runs inside the database transaction (fine with the instant fake); with a real provider a transaction that times out *after* a successful charge would roll back the order while the money is taken, which is exactly what this design prevents.
 
 _TODO_
 
 ## Testing
 
-Tests are written at two seams, each scenario at the cheapest seam that proves it:
+Tests are written at three seams, each scenario at the cheapest seam that proves it:
 
 1. **Pricing module** (pure functions, no database) – all money maths: the worked example, GB vs IE VAT, coupon category rules, half-up rounding at exactly .5, odd prices, totals as sums of rounded lines.
 2. **HTTP API** (Supertest + real Postgres test database) – customer identity, input validation, product availability per currency, stock, per-customer coupon lookup (expired / not found / in use / not applicable), and that the quote changes nothing in the database.
@@ -207,7 +221,11 @@ Tests are written at two seams, each scenario at the cheapest seam that proves i
    - **Concurrency:** two customers race for the last Monitor (exactly one wins, stock never below 0); the loser's other reservations are rolled back; one coupon cannot end up in two orders. Two tests hold a row lock so the conflict is guaranteed to be detected *inside* the transaction, proving the rollback deterministically. A mutation check (removing the `inStock >= qty` or `reservedByOrderId IS NULL` condition) makes these tests fail.
    - Details and list: snapshot survives price changes, actions per status and after the deadline, another customer's order → 404, newest first, 50 limit.
 
-_TODO_ – payments, expiry, email and refund scenarios.
+   - **Payments:** declined card keeps the order open and allows retry; success confirms the order, uses up the coupon, counts the order and writes exactly one outbox event and one notification; the amount comes from the server; expired / paid / refunded orders are rejected without calling the provider; another customer's order → 404. **Double click** with a slowed provider: exactly one charge (fails without the row lock).
+3. **Expiry routine, called directly** (no HTTP – the worker will call it the same way): stock and coupon released, abandoned count +1, orders in the window and paid orders untouched, a second run does nothing, two concurrent runs expire each order once (fails without the `PENDING` condition), batch of 100.
+   - **Payment versus expiry:** the provider is slowed until the deadline passes and the expiry routine runs meanwhile. It skips the order being paid (locked) but expires another overdue order in the same batch; the payment wins and its stock is not returned. Fails without `FOR UPDATE` in payment (the routine expires the order being paid) and without `SKIP LOCKED` (the routine waits for the payment and times out).
+
+_TODO_ – email and refund scenarios.
 
 ## AI-assisted development
 

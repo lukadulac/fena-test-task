@@ -16,11 +16,8 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
     environment: "node",
-    // Tests always use the separate test database, never development data.
-    // Set before the app's config loads; variables already set win over .env.
-    env: { NODE_ENV: "test", DATABASE_URL: testDatabaseUrl },
+    env: { NODE_ENV: "test", DATABASE_URL: testDatabaseUrl, PAYMENT_WINDOW_MINUTES: "10" },
     globalSetup: ["tests/global-setup.ts"],
-    // Integration test files reset the same database, so they must not run in parallel.
     fileParallelism: false,
   },
 });

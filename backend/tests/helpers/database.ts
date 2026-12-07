@@ -1,10 +1,6 @@
 import { seedDatabase } from "@fena/database";
 import { prisma } from "../../src/db";
 
-/**
- * Empties every table and loads the seed data again, so each test file starts
- * from the same known state. Only ever runs against the test database.
- */
 export async function resetDatabase() {
   if (!process.env.DATABASE_URL?.includes("fena_test")) {
     throw new Error("Refusing to reset a database that is not the test database");
@@ -15,7 +11,6 @@ export async function resetDatabase() {
   await seedDatabase(prisma);
 }
 
-/** Snapshot of everything a read-only endpoint must not change. */
 export async function snapshotMutableState() {
   const [products, coupons, orders] = await Promise.all([
     prisma.product.findMany({ select: { id: true, inStock: true }, orderBy: { id: "asc" } }),
@@ -28,10 +23,6 @@ export async function snapshotMutableState() {
   return { products, coupons, orders };
 }
 
-/**
- * Puts a customer's coupon on hold by a PENDING order, the way order creation
- * will. Used to test that a reserved coupon cannot be quoted again.
- */
 export async function reserveCouponWithPendingOrder(customerId: string, code: string) {
   const customer = await prisma.customer.findUniqueOrThrow({ where: { id: customerId } });
   const order = await prisma.order.create({
@@ -51,4 +42,15 @@ export async function reserveCouponWithPendingOrder(customerId: string, code: st
     where: { customerId_code: { customerId, code } },
     data: { reservedByOrderId: order.id },
   });
+}
+
+export async function waitUntilARequestWaitsForALock() {
+  for (let attempt = 0; attempt < 250; attempt++) {
+    const [row] = await prisma.$queryRaw<{ waiting: bigint }[]>`
+      SELECT count(*) AS waiting FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+    if (row && row.waiting > 0n) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error("The request never waited for the locked row");
 }

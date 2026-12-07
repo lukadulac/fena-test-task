@@ -1,8 +1,9 @@
 import type { RequestHandler } from "express";
-import { createOrderRequestSchema, quoteRequestSchema } from "@fena/shared";
+import { createOrderRequestSchema, paymentRequestSchema, quoteRequestSchema } from "@fena/shared";
 import { currentCustomer } from "../middleware/customer-identity";
 import { validate } from "../middleware/validate";
 import { getOrder, listOrders, placeOrder } from "../services/order.service";
+import { payOrder } from "../services/payment.service";
 import { quoteOrder } from "../services/quote.service";
 
 export const quote: RequestHandler = async (req, res) => {
@@ -21,4 +22,9 @@ export const show: RequestHandler<{ id: string }> = async (req, res) => {
 
 export const list: RequestHandler = async (_req, res) => {
   res.json(await listOrders(currentCustomer(res)));
+};
+
+export const pay: RequestHandler<{ id: string }> = async (req, res) => {
+  const body = validate(paymentRequestSchema, req.body);
+  res.status(201).json(await payOrder(currentCustomer(res), req.params.id, body.outcome));
 };
