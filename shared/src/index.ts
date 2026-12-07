@@ -27,3 +27,4 @@ export interface HealthResponse {
 
 export * from "./orders";
 export * from "./customers";
+export * from "./catalog";

@@ -1,4 +1,4 @@
-import type { ProductCategory } from "@fena/shared";
+import type { Currency, ProductCategory } from "@fena/shared";
 import { CouponNotApplicableError } from "../errors/domain-errors";
 
 export interface PricingLineInput {
@@ -37,6 +37,17 @@ export interface PricingResult {
 
 export function mulDivRoundHalfUp(value: number, numerator: number, denominator: number): number {
   return Math.floor((2 * value * numerator + denominator) / (2 * denominator));
+}
+
+export function unitPriceIn(
+  prices: { priceGbpMinor: number | null; priceEurMinor: number | null },
+  currency: Currency,
+): number | null {
+  return currency === "GBP" ? prices.priceGbpMinor : prices.priceEurMinor;
+}
+
+export function unitPriceInclVat(unitPriceMinor: number, vatRateBps: number): number {
+  return unitPriceMinor + mulDivRoundHalfUp(unitPriceMinor, vatRateBps, 10_000);
 }
 
 function couponAppliesTo(coupon: PricingCoupon | null, line: PricingLineInput): boolean {

@@ -1,4 +1,4 @@
-import type { Currency, Customer, Product } from "@fena/database";
+import type { Customer } from "@fena/database";
 import type { QuoteRequest, QuoteResponse } from "@fena/shared";
 import { prisma } from "../db";
 import {
@@ -10,11 +10,7 @@ import {
   ProductNotFoundError,
 } from "../errors/domain-errors";
 import { VAT_RATES_BPS } from "../vat-rates";
-import { priceOrder, type PricingCoupon } from "./pricing.service";
-
-function unitPriceIn(product: Product, currency: Currency): number | null {
-  return currency === "GBP" ? product.priceGbpMinor : product.priceEurMinor;
-}
+import { priceOrder, unitPriceIn, type PricingCoupon } from "./pricing.service";
 
 export async function quoteOrder(customer: Customer, request: QuoteRequest): Promise<QuoteResponse> {
   const currency = customer.orderCurrency;

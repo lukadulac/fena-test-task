@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { priceOrder, type PricingInput, type PricingLineInput } from "../src/services/pricing.service";
+import { priceOrder, unitPriceInclVat, unitPriceIn, type PricingInput, type PricingLineInput } from "../src/services/pricing.service";
 import { CouponNotApplicableError } from "../src/errors/domain-errors";
 import { VAT_RATES_BPS } from "../src/vat-rates";
 
@@ -142,5 +142,31 @@ describe("priceOrder", () => {
 
     expect(result.lines.map((l) => l.vatMinor)).toEqual([1, 1, 1]);
     expect(result.totals).toEqual({ netMinor: 9, discountMinor: 0, vatMinor: 3, totalMinor: 12 });
+  });
+});
+
+describe("unitPriceInclVat (catalog price per unit)", () => {
+  it("adds VAT rounded half-up, like a one-unit line without a coupon", () => {
+    expect(unitPriceInclVat(333, VAT_RATES_BPS.GB)).toBe(400);
+    expect(unitPriceInclVat(417, VAT_RATES_BPS.IE)).toBe(513);
+    expect(unitPriceInclVat(333, VAT_RATES_BPS.IE)).toBe(410);
+  });
+
+  it("matches priceOrder for a single unit", () => {
+    for (const unitPriceMinor of [333, 417, 999, 18999, 64900]) {
+      for (const vatRateBps of [VAT_RATES_BPS.GB, VAT_RATES_BPS.IE]) {
+        const order = priceOrder({ vatRateBps, lines: [line({ unitPriceMinor })], coupon: null });
+        expect(unitPriceInclVat(unitPriceMinor, vatRateBps)).toBe(order.totals.totalMinor);
+      }
+    }
+  });
+});
+
+describe("unitPriceIn", () => {
+  const prices = { priceGbpMinor: 23950, priceEurMinor: null };
+
+  it("returns the price in the requested currency, or null when the product is not sold in it", () => {
+    expect(unitPriceIn(prices, "GBP")).toBe(23950);
+    expect(unitPriceIn(prices, "EUR")).toBeNull();
   });
 });
