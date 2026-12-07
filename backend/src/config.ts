@@ -2,8 +2,6 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { z } from "zod";
 
-// Load the repo-root .env for local development. Variables already set in the
-// real environment (e.g. in production or CI) take precedence over the file.
 const envFile = resolve(import.meta.dirname, "../../.env");
 if (existsSync(envFile)) {
   process.loadEnvFile(envFile);
@@ -18,12 +16,11 @@ const envSchema = z.object({
   SMTP_PORT: z.coerce.number().int().positive(),
   EMAIL_FROM: z.email(),
   EMAIL_FAILURE_RATE: z.coerce.number().min(0).max(1).default(0),
+  PAYMENT_WINDOW_MINUTES: z.coerce.number().int().positive().default(10),
 });
 
 export type Config = z.infer<typeof envSchema>;
 
-// Fail fast: a missing or invalid variable stops the process at startup
-// instead of causing a confusing error later.
 function loadConfig(): Config {
   const result = envSchema.safeParse(process.env);
   if (!result.success) {

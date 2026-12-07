@@ -1,10 +1,10 @@
 import type { Customer, Order, OrderItem, PaymentAttempt, Prisma } from "@fena/database";
 import type { CreateOrderRequest, OrderAction, OrderDetails, OrdersListResponse, QuoteLine } from "@fena/shared";
+import { config } from "../config";
 import { prisma } from "../db";
 import { CouponExpiredError, CouponInUseError, InsufficientStockError, OrderNotFoundError } from "../errors/domain-errors";
 import { quoteOrder } from "./quote.service";
 
-export const PAYMENT_WINDOW_MS = 10 * 60_000;
 export const ORDER_LIST_LIMIT = 50;
 
 type OrderWithRelations = Order & { items: OrderItem[]; paymentAttempts: PaymentAttempt[] };
@@ -45,7 +45,7 @@ export async function placeOrder(customer: Customer, request: CreateOrderRequest
         couponPercentage: quote.coupon?.percentage ?? null,
         couponCategory: quote.coupon?.category ?? null,
         ...quote.totals,
-        expiresAt: new Date(Date.now() + PAYMENT_WINDOW_MS),
+        expiresAt: new Date(Date.now() + config.PAYMENT_WINDOW_MINUTES * 60_000),
         items: {
           create: quote.lines.map((line) => ({
             productId: line.productId,

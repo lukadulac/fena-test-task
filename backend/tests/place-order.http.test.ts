@@ -2,6 +2,7 @@ import request from "supertest";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { CUSTOMER_EMAIL_HEADER, type QuoteRequest } from "@fena/shared";
 import { createApp } from "../src/app";
+import { config } from "../src/config";
 import { prisma } from "../src/db";
 import { reserveCouponWithPendingOrder, resetDatabase, snapshotMutableState } from "./helpers/database";
 
@@ -59,6 +60,22 @@ describe("POST /api/orders – placing an order", () => {
     expect(expiresAt).toBeGreaterThanOrEqual(before + 10 * 60_000);
     expect(expiresAt).toBeLessThanOrEqual(Date.now() + 10 * 60_000);
     expect(Math.abs(new Date(res.body.serverTime).getTime() - Date.now())).toBeLessThan(5_000);
+  });
+
+  it("uses the configured payment window", async () => {
+    const defaultWindow = config.PAYMENT_WINDOW_MINUTES;
+    config.PAYMENT_WINDOW_MINUTES = 1;
+    try {
+      const before = Date.now();
+
+      const res = await placeOrder(OLIVER, { items: items(["prd_002", 1]) });
+
+      const expiresAt = new Date(res.body.expiresAt).getTime();
+      expect(expiresAt).toBeGreaterThanOrEqual(before + 60_000);
+      expect(expiresAt).toBeLessThanOrEqual(Date.now() + 60_000);
+    } finally {
+      config.PAYMENT_WINDOW_MINUTES = defaultWindow;
+    }
   });
 
   it("charges exactly what the quote showed for the same cart", async () => {
