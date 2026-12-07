@@ -59,7 +59,7 @@ export class OrderExpiredError extends AppError {
     super(
       422,
       "ORDER_EXPIRED",
-      `The payment window for order #${orderNumber} has closed. Your items were released – please place a new order.`,
+      `The payment window for order #${orderNumber} has closed. Please place a new order.`,
     );
   }
 }

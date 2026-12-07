@@ -11,13 +11,14 @@ interface LockedOrder {
   paymentStatus: PaymentStatus;
   currency: Currency;
   totalMinor: number;
-  withinPaymentWindow: boolean;
+  expiresAt: Date;
+  databaseNow: Date;
 }
 
 export async function payOrder(customer: Customer, orderId: string, outcome: PaymentOutcome): Promise<OrderDetails> {
   return prisma.$transaction(async (tx) => {
     const [order] = await tx.$queryRaw<LockedOrder[]>`
-      SELECT id, number, "paymentStatus", currency, "totalMinor", "expiresAt" > now() AS "withinPaymentWindow"
+      SELECT id, number, "paymentStatus", currency, "totalMinor", "expiresAt", now() AS "databaseNow"
       FROM "Order"
       WHERE id = ${orderId} AND "customerId" = ${customer.id}
       FOR UPDATE`;
@@ -25,7 +26,7 @@ export async function payOrder(customer: Customer, orderId: string, outcome: Pay
     if (!order) throw new OrderNotFoundError();
     if (order.paymentStatus === "EXPIRED") throw new OrderExpiredError(order.number);
     if (order.paymentStatus !== "PENDING") throw new OrderNotPayableError(order.number);
-    if (!order.withinPaymentWindow) throw new OrderExpiredError(order.number);
+    if (order.expiresAt <= order.databaseNow) throw new OrderExpiredError(order.number);
 
     const result = await paymentProvider.charge({
       orderId: order.id,
@@ -40,8 +41,8 @@ export async function payOrder(customer: Customer, orderId: string, outcome: Pay
       });
     } else {
       const confirmed = await tx.order.updateMany({
-        where: { id: order.id, paymentStatus: "PENDING" },
-        data: { paymentStatus: "PAID", orderStatus: "CONFIRMED", paidAt: new Date() },
+        where: { id: order.id, paymentStatus: "PENDING", expiresAt: { gt: order.databaseNow } },
+        data: { paymentStatus: "PAID", orderStatus: "CONFIRMED", paidAt: order.databaseNow },
       });
       if (confirmed.count !== 1) throw new OrderNotPayableError(order.number);
       await tx.paymentAttempt.create({

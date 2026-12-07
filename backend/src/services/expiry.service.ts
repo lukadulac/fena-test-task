@@ -23,11 +23,16 @@ export async function expireOverdueOrders(): Promise<number> {
 
 async function expireOrder(orderId: string): Promise<boolean> {
   return prisma.$transaction(async (tx) => {
-    const expired = await tx.$executeRaw`
+    const [claimed] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM "Order"
+      WHERE id = ${orderId} AND "paymentStatus" = 'PENDING' AND "expiresAt" <= now()
+      FOR UPDATE SKIP LOCKED`;
+    if (!claimed) return false;
+
+    await tx.$executeRaw`
       UPDATE "Order"
       SET "paymentStatus" = 'EXPIRED', "orderStatus" = 'CANCELLED', "expiredAt" = now(), "updatedAt" = now()
-      WHERE id = ${orderId} AND "paymentStatus" = 'PENDING' AND "expiresAt" <= now()`;
-    if (expired === 0) return false;
+      WHERE id = ${orderId} AND "paymentStatus" = 'PENDING'`;
 
     const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: true } });
 

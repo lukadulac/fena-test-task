@@ -91,7 +91,7 @@ type PaymentRequest = { outcome: "SUCCESS" | "FAILURE" };   // strict object
 |---|---|---|
 | Successful payment | `201` + `OrderDetails` (`PAID` / `CONFIRMED`, `actions: ["REQUEST_REFUND"]`, `confirmationEmail.status: "PENDING"`) | yes, `SUCCEEDED` |
 | Failed payment | `201` + `OrderDetails` (still `PENDING` / `AWAITING_PAYMENT`, `actions: ["PAY"]`, last attempt `FAILED` with reason) | yes, `FAILED` |
-| Deadline passed (whether or not the sweep has run) | `422 ORDER_EXPIRED` – "The payment window for order #12 has closed. Your items were released – please place a new order." | no |
+| Deadline passed (whether or not the sweep has run) | `422 ORDER_EXPIRED` – "The payment window for order #12 has closed. Please place a new order." | no |
 | Already paid / refund pending / refunded | `422 ORDER_NOT_PAYABLE` – "Order #12 has already been paid" | no |
 | Another customer's or unknown order | `404 ORDER_NOT_FOUND` | no |
 | Invalid body | `400 VALIDATION_ERROR` | no |
@@ -126,7 +126,7 @@ confirmationEmail: { status: "PENDING" | "SENT" | "FAILED"; sentAt: string | nul
 
 1. Select up to **100** orders with `paymentStatus = PENDING` and `expiresAt <= now()` (uses the existing `(paymentStatus, expiresAt)` index). The rest are picked up by the next run.
 2. For each order, one short transaction:
-   1. conditional update `PENDING → EXPIRED`, `AWAITING_PAYMENT → CANCELLED`, `expiredAt = now()` **where** still `PENDING` and `expiresAt <= now()`. 0 rows → paid or expired by someone else in the meantime → skip;
+   1. claim the order with `SELECT … FOR UPDATE SKIP LOCKED` **where** still `PENDING` and `expiresAt <= now()` (code review: an order being paid is skipped instead of waited for), then `PENDING → EXPIRED`, `AWAITING_PAYMENT → CANCELLED`, `expiredAt = now()`. Nothing claimed → paid, expired by someone else, or being paid right now → skip;
    2. return stock for every line (`inStock + quantity`), in product-id order;
    3. release the coupon (`reservedByOrderId = null` where reserved by this order and not used up);
    4. `abandonedOrdersCount + 1`.

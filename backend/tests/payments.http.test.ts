@@ -159,7 +159,7 @@ describe("POST /api/orders/:id/payments – orders that cannot be paid", () => {
     expect(res.status).toBe(422);
     expect(res.body.error).toEqual({
       code: "ORDER_EXPIRED",
-      message: "The payment window for order #1 has closed. Your items were released – please place a new order.",
+      message: "The payment window for order #1 has closed. Please place a new order.",
     });
     expect(charge).not.toHaveBeenCalled();
     expect(await prisma.paymentAttempt.count()).toBe(0);
