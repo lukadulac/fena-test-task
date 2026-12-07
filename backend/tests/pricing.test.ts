@@ -3,8 +3,6 @@ import { priceOrder, type PricingInput, type PricingLineInput } from "../src/ser
 import { CouponNotApplicableError } from "../src/errors/domain-errors";
 import { VAT_RATES_BPS } from "../src/vat-rates";
 
-// Seam 1: pure pricing module – all money maths, no database or HTTP.
-
 const table: PricingLineInput = {
   productId: "prd_001",
   name: "Oak Dining Table",
@@ -52,10 +50,10 @@ describe("priceOrder", () => {
     expect(priceOrder(input(VAT_RATES_BPS.GB)).totals).toEqual({
       netMinor: 28999,
       discountMinor: 0,
-      vatMinor: 5800, // 5799.8 → 5800
+      vatMinor: 5800,
       totalMinor: 34799,
     });
-    expect(priceOrder(input(VAT_RATES_BPS.IE)).totals.vatMinor).toBe(6670); // 6669.77 → 6670
+    expect(priceOrder(input(VAT_RATES_BPS.IE)).totals.vatMinor).toBe(6670);
   });
 
   it("multiplies by quantity before discount and VAT", () => {
@@ -82,7 +80,7 @@ describe("priceOrder", () => {
       coupon: { code: "WELCOME10", percentage: 10, category: null },
     });
 
-    expect(result.lines.map((l) => l.discountMinor)).toEqual([6490, 2900, 120]); // 2899.9 → 2900, 119.9 → 120
+    expect(result.lines.map((l) => l.discountMinor)).toEqual([6490, 2900, 120]);
   });
 
   it("a category coupon discounts only lines of that category, never category-less products", () => {
@@ -92,7 +90,7 @@ describe("priceOrder", () => {
       coupon: { code: "TECH20", percentage: 20, category: "electronics" },
     });
 
-    expect(result.lines.map((l) => l.discountMinor)).toEqual([0, 5800, 0]); // 5799.8 → 5800
+    expect(result.lines.map((l) => l.discountMinor)).toEqual([0, 5800, 0]);
   });
 
   it("rejects a category coupon that matches no line, with a clear message", () => {
@@ -129,16 +127,13 @@ describe("priceOrder", () => {
       lines: [line({ unitPriceMinor: 333, category: null })],
       coupon: { code: "WELCOME10", percentage: 10, category: null },
     });
-    // net 333 → discount 33.3 → 33 → taxable 300 → VAT 60 → total 360
     expect(gbp.lines[0]).toMatchObject({ discountMinor: 33, vatMinor: 60, totalMinor: 360 });
 
     const eur = priceOrder({ vatRateBps: VAT_RATES_BPS.IE, lines: [line({ unitPriceMinor: 417 })], coupon: null });
-    // 417 × 23% = 95.91 → 96
     expect(eur.lines[0]).toMatchObject({ vatMinor: 96, totalMinor: 513 });
   });
 
   it("order totals are the sums of the rounded line values", () => {
-    // Each line's VAT is 0.6 → rounds to 1. Sum of lines = 3; rounding the order once would give 2.
     const result = priceOrder({
       vatRateBps: 2000,
       lines: [line({ productId: "a", unitPriceMinor: 3 }), line({ productId: "b", unitPriceMinor: 3 }), line({ productId: "c", unitPriceMinor: 3 })],

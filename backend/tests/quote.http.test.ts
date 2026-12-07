@@ -5,12 +5,10 @@ import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { reserveCouponWithPendingOrder, resetDatabase, snapshotMutableState } from "./helpers/database";
 
-// Seam 2: POST /api/orders/quote through HTTP against the real test database.
-
-const OLIVER = "oliver.bennett@example.com"; // GB / GBP – WELCOME10, SUMMER25 (expired)
-const AOIFE = "aoife.murphy@example.com"; //   IE / EUR – HOME15 (furniture), TECH20 (expired)
-const HARRY = "harry.clarke@example.com"; //   GB / EUR – TECH20 (electronics)
-const SIOBHAN = "siobhan.walsh@example.com"; // IE / GBP – no coupons
+const OLIVER = "oliver.bennett@example.com";
+const AOIFE = "aoife.murphy@example.com";
+const HARRY = "harry.clarke@example.com";
+const SIOBHAN = "siobhan.walsh@example.com";
 
 const app = createApp();
 
@@ -51,7 +49,7 @@ describe("POST /api/orders/quote – pricing", () => {
 
     const siobhan = await quote(SIOBHAN, { items: items(["prd_003", 1]) });
     expect(siobhan.body).toMatchObject({ currency: "GBP", deliveryCountry: "IE", vatRateBps: 2300 });
-    expect(siobhan.body.lines[0]).toMatchObject({ unitPriceMinor: 24999, vatMinor: 5750 }); // 5749.77 → 5750
+    expect(siobhan.body.lines[0]).toMatchObject({ unitPriceMinor: 24999, vatMinor: 5750 });
   });
 
   it("treats an empty coupon code as no coupon (customer cleared the input)", async () => {

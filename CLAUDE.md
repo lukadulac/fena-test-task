@@ -199,6 +199,7 @@ backend/
 - [x] Spec written with the `to-spec` skill: `docs/specs/pricing-and-quote.md` (branch `feature/pricing-and-quote`)
 - [x] Pricing service (pure, integer half-up rounding) + 11 unit tests incl. worked example and rounding
 - [x] `POST /api/orders/quote` (read-only) + `requireCustomer` middleware (`X-Customer-Email` header) + domain errors + shared Zod contract (`shared/src/orders.ts`) + 24 HTTP integration tests against `fena_test` (global setup runs `migrate deploy`; `resetDatabase()` truncates + re-seeds per file; `seedDatabase()` exported from `@fena/database`)
+- [x] Spec for the next task agreed via grilling: `docs/specs/order-creation.md` + glossary `docs/glossary.md` (branch `feature/order-creation`). Decisions: `/me` (usable coupons, no counters) and `/products` (availability `IN_STOCK`/`BACKORDER`/`OUT_OF_STOCK`/`NOT_AVAILABLE_IN_REGION`, `stockLeft` 1–5) in scope; order re-priced at creation, no price-change check; conflicts → 422 with quote codes; several pending orders allowed; stored status shown, `PAY` hidden past `expiresAt`; cart cleared after order + frontend "Order again"; list = 50 newest, no pagination; details include `paymentAttempts`, `serverTime`, server `actions`; other customer's order → 404; order numbers from `#1`; no schema change.
 - [ ] Orders API: create (stock + coupon reservation, reuse `priceOrder`), list, details (+ `GET /api/me`, `GET /api/products`)
 - [ ] Payments: attempts, success/fail, conditional transition, outbox
 - [ ] Worker: outbox relay, expiry job, email job with retries, refund job
