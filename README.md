@@ -29,7 +29,7 @@ pnpm infra:up        # Postgres :5433, Redis :6379, Mailpit SMTP :1025 / UI http
 pnpm dev             # API http://localhost:3000 + web http://localhost:5173
 pnpm dev:worker      # background worker (separate terminal)
 
-pnpm test            # automated tests
+pnpm test            # automated tests (need `pnpm infra:up`; use the separate fena_test database)
 pnpm typecheck
 ```
 
@@ -97,7 +97,8 @@ _TODO_ – diagram in `docs/`, what is implemented / simulated / needed for prod
 | **Integer minor units, per-line half-up rounding**, prices/VAT/coupon snapshotted on the order | No floating-point errors; later price or coupon changes do not alter existing orders | Totals can differ by a cent from rounding the order total once; this is the documented rule |
 | **Double-submit protection: disabled button while the request runs + atomic conditional transitions** (no idempotency keys) | A second "Pay" finds the order already `PAID` and is rejected, so there is never a double payment; a duplicate "Place order" cannot take the same coupon and its order simply expires. Simple and enough for a fake provider | A duplicate order can briefly hold stock. In production, "Place order" and "Pay" would take an `Idempotency-Key` header and pass it on to the payment provider |
 | **Cart only in the browser**; the order is created on "Place order" | No server state for carts that are never bought; stock is reserved only for real orders | Cart is not shared across devices |
-| **Identification by email, no authentication** | Authentication is out of scope; the email is required anyway to create an order | Anyone who knows an email can see its orders (see Limitations) |
+| **Identification by email in the `X-Customer-Email` header**, no authentication | Authentication is out of scope; the email is required anyway to create an order. One rule for every customer endpoint; the email stays out of URLs and logs; in production the header is replaced by a token without changing the endpoints | Anyone who knows an email can act as that customer (see Limitations) |
+| **Integration tests against a real Postgres test database** (`fena_test`), reset + re-seeded before each test file, files run one at a time | Stock, coupon and status rules live partly in SQL conditions; only a real database proves them. Seed data doubles as test fixtures | Tests need Docker running and are slower than mocks |
 | **Express 5 + Zod**, routes → controllers → services | Familiar and readable; Express 5 forwards async errors; Zod validates input and env at the boundary; services are reused by the worker and tested directly | Less built-in structure than e.g. NestJS, so conventions are documented instead |
 | **Prisma used directly in services** (no repository layer) | Less indirection for a module of this size | Services depend on Prisma; a repository layer could be introduced if the module grows |
 | **Prisma migrations** instead of a single `schema.sql` run by Postgres on first start | The schema can change without dropping the database; every migration is a plain, reviewable SQL file; the same `migrate deploy` runs locally (migrate container) and in CI/CD | One more tool to learn; the Prisma client must be generated after install |
@@ -111,7 +112,7 @@ _TODO_ – diagram in `docs/`, what is implemented / simulated / needed for prod
 Rules that were unclear in the brief and how we decided them.
 
 **Customer and catalog**
-- The customer identifies by email before browsing (no login, no password). An unknown email is rejected. "My orders" shows the orders of that email.
+- The customer identifies by email before browsing (no login, no password). An unknown email is rejected. "My orders" shows the orders of that email. Emails are compared case-insensitively.
 - Prices depend on the customer: order currency = `customer.orderCurrency`, VAT rate = `customer.deliveryCountry`. A GB customer may pay in EUR and an IE customer in GBP.
 - The catalog shows prices **including VAT** in the customer's currency. A product without a price in that currency is shown as "Not available in your region" and cannot be ordered (the API rejects it too).
 - An out-of-stock product can be ordered only if `allowSellingWhenOutOfStock` is true.
@@ -124,10 +125,15 @@ Rules that were unclear in the brief and how we decided them.
 - The order stores a snapshot of unit prices, VAT rate, coupon code and percentage at creation time.
 
 **Coupons**
-- At most **one coupon per order**, looked up in the customer's own coupons.
+- At most **one coupon per order**, looked up in the customer's own coupons. Codes are matched case-insensitively, ignoring surrounding spaces (`home15 ` = `HOME15`).
 - An expired coupon is rejected.
 - A category coupon discounts only lines of that category. If no line matches, it is rejected with a clear message. A coupon with no category applies to all lines.
 - Coupons are **single-use**: reserved when the order is created (cannot be used in two active orders), released if the order expires, consumed when paid, and **not returned after a refund**.
+
+**Cart and order review**
+- An order has 1–50 lines, each product at most once, quantity 1–100 per line (protection against absurd requests; duplicates must be merged by changing the quantity).
+- The order review (quote) is read-only: it checks stock and coupon availability but reserves nothing. The authoritative check happens when the order is placed.
+- When several things are wrong, the first error is returned in this order: customer → product exists → price in currency → stock → coupon.
 
 **Orders and payments**
 - The order is created before payment ("Place order"), with status `PENDING`; stock and coupon are reserved at that moment.
@@ -144,6 +150,7 @@ Rules that were unclear in the brief and how we decided them.
 
 ## Limitations
 
+- **The whole test suite needs Docker**, including the pure pricing unit tests, because the test setup migrates the test database before any file runs. Splitting unit and integration tests into separate Vitest projects would let unit tests run without a database.
 - **No cap on backorders.** A product with `allowSellingWhenOutOfStock` can be ordered without limit. In a real shop the product team would own e.g. a `backorderLimit` field; the Orders module would only need to add it to the stock reservation condition.
 
 _TODO_ – more limitations are added as the implementation progresses.
@@ -154,7 +161,12 @@ _TODO_
 
 ## Testing
 
-_TODO_ – which scenarios are covered and why.
+Tests are written at two seams, each scenario at the cheapest seam that proves it:
+
+1. **Pricing module** (pure functions, no database) – all money maths: the worked example, GB vs IE VAT, coupon category rules, half-up rounding at exactly .5, odd prices, totals as sums of rounded lines.
+2. **HTTP API** (Supertest + real Postgres test database) – customer identity, input validation, product availability per currency, stock, per-customer coupon lookup (expired / not found / in use / not applicable), and that the quote changes nothing in the database.
+
+_TODO_ – order creation, payments, expiry, email and refund scenarios.
 
 ## AI-assisted development
 

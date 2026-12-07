@@ -21,7 +21,7 @@ pnpm infra:up / pnpm infra:down    # Postgres, Redis, Mailpit (Docker; Docker De
 pnpm dev                           # backend API :3000 + frontend :5173
 pnpm dev:worker                    # background worker
 pnpm typecheck                     # tsc in backend, frontend, shared, database
-pnpm test                          # Vitest (backend)
+pnpm test                          # Vitest (backend) – needs `pnpm infra:up`, uses TEST_DATABASE_URL (fena_test)
 pnpm build                         # frontend production build
 pnpm db:migrate --name <x>         # new migration after schema change (dev)
 pnpm db:deploy / db:seed / db:reset / db:studio
@@ -194,10 +194,12 @@ backend/
 - [x] Monorepo skeleton (root package.json + pnpm-workspace, tsconfig.base, .gitignore, .nvmrc, .env.example, docker-compose; backend with Express app/server/worker/config/error-handler + health test; frontend with Vite/React/Tailwind/Router/Query; shared package). Restructured from apps/packages into `backend/`, `frontend/`, `database/`, `shared/` at Luka's request. Notes: pnpm 10 pinned via `packageManager`; Node 22.12's bundled corepack fails signature check → install pnpm with `npm i -g pnpm@10`. API runs TS via `tsx` (dev and start) and typechecks with `tsc --noEmit` (TypeScript 7), so `@fena/shared` can stay TS source. `.env` lives in repo root and is loaded by `config.ts` via `process.loadEnvFile`.
 - [x] Prisma 7.10.1 set up in `database/` as workspace package `@fena/database` (prisma.config.ts, client via `@prisma/adapter-pg`, idempotent seed, `migrate` one-shot service in docker-compose). Backend creates the client in `backend/src/db.ts`. Decided: Prisma migrations, not a single schema.sql.
 - [x] Schema final and `init` migration created (`database/prisma/migrations/*_init`). Agreed: negative stock = unlimited backorder, refund fields on Order, VAT in basis points, no idempotency columns, camelCase names. Verified: `pnpm infra:up` (`docker compose up -d --build`) builds the migrate image, applies migrations, seeds 6 customers / 9 coupons / 10 products; re-running adds no duplicates. Docker Postgres is on **host port 5433** (Luka has a local Postgres on 5432). Always use `--build` – otherwise Docker reuses an old migrate image without new migrations.
-- [ ] **Next: list of API endpoints** – propose to Luka before implementing
+- [x] API endpoint list agreed (identity via `X-Customer-Email` header; `/me`, `/products`, `/orders/quote`, `/orders`, `/orders/:id`, `/orders/:id/payments`, `/orders/:id/refund`; server returns `actions`)
 - [x] Seed script (`database/src/seed.ts`, create-if-missing; not yet run – needs the init migration)
-- [ ] Pricing service + unit tests (incl. worked example and rounding)
-- [ ] Orders API: quote, create (stock + coupon reservation), list by email, details
+- [x] Spec written with the `to-spec` skill: `docs/specs/pricing-and-quote.md` (branch `feature/pricing-and-quote`)
+- [x] Pricing service (pure, integer half-up rounding) + 11 unit tests incl. worked example and rounding
+- [x] `POST /api/orders/quote` (read-only) + `requireCustomer` middleware (`X-Customer-Email` header) + domain errors + shared Zod contract (`shared/src/orders.ts`) + 24 HTTP integration tests against `fena_test` (global setup runs `migrate deploy`; `resetDatabase()` truncates + re-seeds per file; `seedDatabase()` exported from `@fena/database`)
+- [ ] Orders API: create (stock + coupon reservation, reuse `priceOrder`), list, details (+ `GET /api/me`, `GET /api/products`)
 - [ ] Payments: attempts, success/fail, conditional transition, outbox
 - [ ] Worker: outbox relay, expiry job, email job with retries, refund job
 - [ ] Refunds
