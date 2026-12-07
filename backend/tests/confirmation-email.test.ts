@@ -72,4 +72,23 @@ describe("renderInvoicePdf", () => {
     expect(pdf.toString("latin1")).toContain("DEMO INVOICE DEMO-1");
     expect(invoiceFileName(order)).toBe("invoice-DEMO-1.pdf");
   });
+
+  it("continues the table on a new page for a long order with long product names", async () => {
+    const longOrder: ConfirmationOrder = {
+      ...order,
+      items: Array.from({ length: 50 }, (_, index) => ({
+        ...order.items[0]!,
+        id: `item-${index}`,
+        productId: `prd_${index}`,
+        productName: `Extra long product name number ${index} that does not fit on one line of the invoice table`,
+      })),
+    };
+
+    const pdf = await renderInvoicePdf(longOrder);
+    const pages = pdf.toString("latin1").match(/\/Type \/Page\b(?!s)/g) ?? [];
+
+    expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
+    expect(pages.length).toBeGreaterThan(1);
+    expect(pages.length).toBeLessThanOrEqual(5);
+  });
 });

@@ -130,3 +130,12 @@ A good test checks behaviour visible from outside the seam: the return value and
 - **README updates:** Setup (worker, Bull Board URL, Mailpit URL, `EMAIL_FAILURE_RATE` demo), Technical decisions (relay as a 2 s scheduler with `SKIP LOCKED` + `jobId` dedupe, permanent vs temporary email failures, at-least-once, Bull Board in the worker, queue prefix), Business assumptions (email content, demo invoice), Limitations (rare duplicate email on crash, Bull Board without auth), Production readiness (bounce webhooks, provider idempotency key, Bull Board behind VPN/SSO, metrics/alerts on failed jobs and expiry failures), Testing.
 - With the expiry schedule in place, the order-creation review finding ("reservations are never released") is fully closed: the remaining gap is one sweep cycle.
 - Glossary terms introduced here: Worker, Job scheduler, Outbox relay, Re-drive, Temporary / permanent email failure, At-least-once delivery, Bull Board.
+
+## Changes after code review
+
+- The whole email job is inside one error handler: a failure before sending (loading the order, rendering the PDF) is recorded and retried like a send failure.
+- Re-drive also takes `PENDING` confirmations older than 15 minutes (stuck: even recording the failure failed). It sets `FAILED → PENDING` first and queues second; if queueing fails the status goes back to `FAILED`.
+- The relay publishes each event on its own; an event that cannot be published is logged and skipped instead of rolling back the batch.
+- Queues and workers log `error` events with their name; SMTP timeouts 10 s (connection, greeting) and 20 s (socket); the attempt number comes from `attemptsMade + 1`.
+- Bull Board: a taken port is logged and the worker keeps running without the dashboard.
+- Demo invoice: long product names wrap, and the table continues on a new page with the header repeated.

@@ -20,11 +20,10 @@ export async function sendOrderConfirmation(orderId: string, attempt: Attempt): 
   });
   if (notification.status === "SENT") return "ALREADY_SENT";
 
-  const order = await loadConfirmationOrder(orderId);
-  const { subject, html } = renderConfirmationEmail(order);
-  const invoice = await renderInvoicePdf(order);
-
   try {
+    const order = await loadConfirmationOrder(orderId);
+    const { subject, html } = renderConfirmationEmail(order);
+    const invoice = await renderInvoicePdf(order);
     await emailProvider.send({
       to: order.customer.email,
       subject,

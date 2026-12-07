@@ -12,16 +12,19 @@ export async function relayOutboxEvents(publish: (event: OutboxEventToPublish) =
       LIMIT ${OUTBOX_BATCH_SIZE}
       FOR UPDATE SKIP LOCKED`;
 
+    const published: string[] = [];
     for (const event of events) {
-      await publish(event);
+      try {
+        await publish(event);
+        published.push(event.id);
+      } catch (error) {
+        console.error(`Could not publish outbox event ${event.id} (${event.type}):`, error);
+      }
     }
 
-    if (events.length > 0) {
-      await tx.outboxEvent.updateMany({
-        where: { id: { in: events.map((event) => event.id) } },
-        data: { publishedAt: new Date() },
-      });
+    if (published.length > 0) {
+      await tx.outboxEvent.updateMany({ where: { id: { in: published } }, data: { publishedAt: new Date() } });
     }
-    return events.length;
+    return published.length;
   });
 }

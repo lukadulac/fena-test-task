@@ -1,9 +1,10 @@
 import request from "supertest";
 import type { Queue, Worker } from "bullmq";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CUSTOMER_EMAIL_HEADER } from "@fena/shared";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
+import { startEmailWorker } from "../src/jobs/email.worker";
 import { startMaintenanceWorker } from "../src/jobs/maintenance.worker";
 import { createQueues, EXPIRE_ORDERS_EVERY_MS, JOB_NAMES, RELAY_OUTBOX_EVERY_MS, registerSchedulers } from "../src/jobs/queues";
 import { resetDatabase } from "./helpers/database";
@@ -26,6 +27,7 @@ beforeEach(async () => {
   await emptyQueue(queues.maintenance);
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   await worker?.close();
   worker = undefined;
 });
@@ -64,5 +66,28 @@ describe("maintenance queue", () => {
       return order.paymentStatus === "EXPIRED";
     });
     expect((await prisma.product.findUniqueOrThrow({ where: { id: "prd_004" } })).inStock).toBe(1);
+  });
+
+  it("logs Redis connection errors with the name of the queue or worker that hit them", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    worker = startMaintenanceWorker(queues);
+    const emailWorker = startEmailWorker();
+    const redisDown = new Error("connect ECONNREFUSED 127.0.0.1:6379");
+
+    try {
+      worker.emit("error", redisDown);
+      emailWorker.emit("error", redisDown);
+      queues.maintenance.emit("error", redisDown);
+      queues.emails.emit("error", redisDown);
+    } finally {
+      await emailWorker.close();
+    }
+
+    expect(logged.mock.calls.map(([message]) => message)).toEqual([
+      "Worker maintenance: connect ECONNREFUSED 127.0.0.1:6379",
+      "Worker emails: connect ECONNREFUSED 127.0.0.1:6379",
+      "Queue maintenance: connect ECONNREFUSED 127.0.0.1:6379",
+      "Queue emails: connect ECONNREFUSED 127.0.0.1:6379",
+    ]);
   });
 });

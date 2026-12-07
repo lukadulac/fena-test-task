@@ -1,5 +1,5 @@
 import request from "supertest";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CUSTOMER_EMAIL_HEADER } from "@fena/shared";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
@@ -12,13 +12,16 @@ const OLIVER = "oliver.bennett@example.com";
 const app = createApp();
 let queues: ReturnType<typeof createQueues>;
 
-async function paidOrderWithConfirmation(productId: string, status: "PENDING" | "SENT" | "FAILED") {
+async function paidOrderWithConfirmation(productId: string, status: "PENDING" | "SENT" | "FAILED", minutesAgo = 0) {
   const placed = await request(app)
     .post("/api/orders")
     .set(CUSTOMER_EMAIL_HEADER, OLIVER)
     .send({ items: [{ productId, quantity: 1 }] });
   await request(app).post(`/api/orders/${placed.body.id}/payments`).set(CUSTOMER_EMAIL_HEADER, OLIVER).send({ outcome: "SUCCESS" });
-  await prisma.notification.updateMany({ where: { orderId: placed.body.id }, data: { status, attempts: 5 } });
+  await prisma.notification.updateMany({
+    where: { orderId: placed.body.id },
+    data: { status, attempts: 5, createdAt: new Date(Date.now() - minutesAgo * 60_000) },
+  });
   return placed.body.id as string;
 }
 
@@ -29,6 +32,7 @@ beforeEach(async () => {
   await resetDatabase();
   await Promise.all(Object.values(queues).map((queue) => queue.obliterate({ force: true })));
 });
+afterEach(() => vi.restoreAllMocks());
 afterAll(async () => {
   await Promise.all(Object.values(queues).map((queue) => queue.close()));
   await prisma.$disconnect();
@@ -71,5 +75,42 @@ describe("redriveFailedConfirmations", () => {
 
     expect(await redriveFailedConfirmations(queues)).toBe(0);
     expect(await queues.emails.count()).toBe(0);
+  });
+
+  it("also re-queues a confirmation stuck in PENDING for more than 15 minutes, but not a recent one", async () => {
+    const stuck = await paidOrderWithConfirmation("prd_002", "PENDING", 20);
+    await paidOrderWithConfirmation("prd_003", "PENDING", 1);
+
+    expect(await redriveFailedConfirmations(queues)).toBe(1);
+
+    const jobs = await queues.emails.getJobs(["waiting", "delayed", "active"]);
+    expect(jobs.map((job) => job.data)).toEqual([{ orderId: stuck }]);
+  });
+
+  it("does not overwrite a FAILED status written by a job that fails right after being queued", async () => {
+    const failed = await paidOrderWithConfirmation("prd_002", "FAILED");
+    const add = queues.emails.add.bind(queues.emails);
+    vi.spyOn(queues.emails, "add").mockImplementation(async (...args) => {
+      const job = await add(...args);
+      await prisma.notification.updateMany({ where: { orderId: failed }, data: { status: "FAILED", lastError: "550 Mailbox does not exist" } });
+      return job;
+    });
+
+    await redriveFailedConfirmations(queues);
+
+    expect(await prisma.notification.findFirstOrThrow({ where: { orderId: failed } })).toMatchObject({
+      status: "FAILED",
+      lastError: "550 Mailbox does not exist",
+    });
+  });
+
+  it("keeps the confirmation FAILED when it cannot be queued (Redis unavailable)", async () => {
+    const failed = await paidOrderWithConfirmation("prd_002", "FAILED");
+    vi.spyOn(queues.emails, "add").mockRejectedValue(new Error("Redis connection lost"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect(await redriveFailedConfirmations(queues)).toBe(0);
+
+    expect((await prisma.notification.findFirstOrThrow({ where: { orderId: failed } })).status).toBe("FAILED");
   });
 });

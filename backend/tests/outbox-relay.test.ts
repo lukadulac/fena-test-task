@@ -1,5 +1,5 @@
 import request from "supertest";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CUSTOMER_EMAIL_HEADER } from "@fena/shared";
 import { createApp } from "../src/app";
 import { config } from "../src/config";
@@ -31,6 +31,7 @@ beforeEach(async () => {
   await resetDatabase();
   await Promise.all(Object.values(queues).map((queue) => queue.obliterate({ force: true })));
 });
+afterEach(() => vi.restoreAllMocks());
 afterAll(async () => {
   await Promise.all(Object.values(queues).map((queue) => queue.close()));
   await prisma.$disconnect();
@@ -71,5 +72,21 @@ describe("relayOutboxEvents", () => {
     expect(await relay()).toBe(1);
 
     expect(await queues.emails.count()).toBe(1);
+  });
+
+  it("does not let an event it cannot publish block the events behind it", async () => {
+    const stuckOrderId = await placeAndPay("prd_003");
+    await prisma.outboxEvent.create({
+      data: { type: "REFUND_REQUESTED", orderId: stuckOrderId, createdAt: new Date(Date.now() - 60_000) },
+    });
+    const paidOrderId = await placeAndPay("prd_002");
+    await prisma.outboxEvent.updateMany({ where: { orderId: stuckOrderId, type: "ORDER_PAID" }, data: { publishedAt: new Date() } });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect(await relay()).toBe(1);
+
+    const events = await prisma.outboxEvent.findMany({ select: { type: true, orderId: true, publishedAt: true } });
+    expect(events.find((event) => event.type === "REFUND_REQUESTED")?.publishedAt).toBeNull();
+    expect(events.find((event) => event.orderId === paidOrderId)?.publishedAt).toBeInstanceOf(Date);
   });
 });

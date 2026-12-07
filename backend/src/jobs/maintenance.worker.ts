@@ -1,7 +1,7 @@
 import { Worker } from "bullmq";
 import { expireOverdueOrders } from "../services/expiry.service";
 import { relayOutboxEvents } from "./outbox-relay";
-import { JOB_NAMES, publishOutboxEvent, QUEUE_NAMES, queueOptions, type Queues } from "./queues";
+import { JOB_NAMES, logErrorsOf, publishOutboxEvent, QUEUE_NAMES, queueOptions, type Queues } from "./queues";
 
 export function startMaintenanceWorker(queues: Queues) {
   return new Worker(
@@ -23,5 +23,5 @@ export function startMaintenanceWorker(queues: Queues) {
       }
     },
     { ...queueOptions(), concurrency: 1 },
-  );
+  ).on("error", logErrorsOf(`Worker ${QUEUE_NAMES.maintenance}`));
 }

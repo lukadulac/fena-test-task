@@ -30,6 +30,9 @@ export class SmtpEmailProvider implements EmailProvider {
     host: config.SMTP_HOST,
     port: config.SMTP_PORT,
     secure: false,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
   });
 
   constructor(private readonly failureRate: number) {}

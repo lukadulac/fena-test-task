@@ -1,8 +1,11 @@
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { AddressInfo } from "node:net";
+import { once } from "node:events";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
-import { createDashboardApp } from "../src/jobs/dashboard";
+import { createDashboardApp, startDashboard } from "../src/jobs/dashboard";
 import { createQueues } from "../src/jobs/queues";
+import { waitFor } from "./helpers/wait";
 
 let queues: ReturnType<typeof createQueues>;
 
@@ -32,5 +35,19 @@ describe("Bull Board dashboard", () => {
     const res = await request(createApp()).get("/queues");
 
     expect(res.status).toBe(404);
+  });
+
+  it("lets a second worker on the same machine run without a dashboard when the port is taken", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const first = startDashboard(queues, 0);
+    await once(first, "listening");
+    const port = (first.address() as AddressInfo).port;
+
+    startDashboard(queues, port);
+    await waitFor(async () => warn.mock.calls.length > 0);
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`port ${port}`));
+    first.close();
+    warn.mockRestore();
   });
 });

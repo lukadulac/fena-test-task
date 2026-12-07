@@ -27,7 +27,9 @@ pnpm infra:up        # Postgres :5433, Redis :6379, Mailpit SMTP :1025 / UI http
                      # + one-shot "migrate" container: applies migrations and seeds demo data
 
 pnpm dev             # API http://localhost:3000 + web http://localhost:5173
-pnpm dev:worker      # background worker (separate terminal)
+pnpm dev:worker      # background worker (separate terminal): expiry every 15 s, outbox relay every 2 s, emails
+                     # Bull Board (queues, retries, failed jobs): http://localhost:3001/queues
+pnpm redrive:emails  # re-queue failed or stuck order confirmations after fixing the cause
 
 pnpm test            # automated tests (need `pnpm infra:up`; use the separate fena_test database)
 pnpm typecheck
@@ -46,6 +48,8 @@ pnpm db:studio                    # browse data in Prisma Studio
 ## Demo data
 
 **To see expiry without waiting 10 minutes**, set `PAYMENT_WINDOW_MINUTES=1` in `.env` and restart the API and the worker. The brief's 10 minutes is the default.
+
+**To see email retries**, set `EMAIL_FAILURE_RATE=0.5` and restart the worker: some confirmation attempts fail, are retried with backoff (5, 10, 20, 40 s) and end up in Mailpit (http://localhost:8025) exactly once. The order stays paid the whole time; Bull Board shows the failed and retried attempts.
 
 Seed data was created for this task (confirmed by Fena) and lives in `database/seed-data/`. Each record covers a specific case. There is no password; you identify yourself with one of these emails.
 
@@ -133,6 +137,13 @@ _TODO_ – diagram in `docs/`, what is implemented / simulated / needed for prod
 | **Migrate container in Docker Compose** (`migrate deploy` + seed, then exits) | `docker compose up` gives a ready database with no manual steps; seed only adds missing rows, so restarting never resets stock or orders | Image build on first `up` takes a minute |
 | **pnpm monorepo**: `backend/`, `frontend/`, `database/`, `shared/` | Clear separation; `shared/` holds the API contract (types, Zod schemas) so frontend and backend cannot drift. No business logic in `shared/` | Workspace setup is slightly more complex than separate projects |
 | **TypeScript run with `tsx`**, typechecked with `tsc` | No build step; `shared/` is consumed as TS source | Production would add a bundling step (see Production readiness) |
+| **Job schedulers in Redis** (`upsertJobScheduler`): `expire-orders` every 15 s, `relay-outbox` every 2 s | The schedule survives worker restarts, is registered idempotently (no duplicates when several workers start), and each tick runs on one worker | Needs Redis; if Redis is down nothing is scheduled (the database still holds all state, so work resumes when Redis returns) |
+| **Outbox relay every 2 s** instead of `LISTEN/NOTIFY` or publishing from the API | One simple path for every event; up to 100 events per run claimed with `FOR UPDATE SKIP LOCKED`; each event is published on its own, so one that cannot be published is logged and skipped instead of blocking the rest; `jobId` = event id, so republishing (e.g. the commit failed after publishing) never creates a second job | Up to ~2 s between payment and the email job |
+| **Email job: temporary vs permanent failures.** SMTP `5xx` (e.g. mailbox does not exist) → `FAILED` at once (BullMQ `UnrecoverableError`); anything else (connection, timeout, `4xx`, simulated outage, a broken PDF) → retried 5 times with exponential backoff, then `FAILED`. Every failure stores `attempts` and `lastError` | Short outages heal themselves; an address that can never work does not waste attempts; support can see why a confirmation failed | A `5xx` caused by a misconfigured server would also fail at once (re-drive fixes it) |
+| **At-least-once email delivery**: send first, then mark `SENT`; a job never sends when the notification is already `SENT` | A confirmation is never lost, which the brief requires | A worker crash exactly between sending and marking `SENT` sends one duplicate (production: provider idempotency key / `Message-ID` = notification id) |
+| **Re-drive script** (`pnpm redrive:emails`) for `FAILED` confirmations and for `PENDING` ones older than 15 minutes | Support can re-send after fixing the cause (e.g. the customer's address, owned by customer management). Stuck `PENDING` covers the case where even recording the failure failed (database down during the retry). The status is set back to `PENDING` first and the job queued second, so a job that fails instantly cannot be overwritten | A stuck confirmation whose original job is still waiting (Redis backlog > 15 min) could be queued twice; the `SENT` check still prevents a second email in normal operation |
+| **Bull Board in the worker on `127.0.0.1:3001`**, not on the API | Shows queues, retries and failures for the demo; the public API has no admin tool and no authentication; a second worker on the same machine keeps running without the dashboard when the port is taken | Local ops tool only (production: behind VPN / admin SSO) |
+| **Worker resilience**: every queue and worker logs its `error` events with its name; SMTP connection/socket timeouts of 10–20 s; graceful shutdown waits for running jobs | A Redis blip or a hanging SMTP server is visible in logs and cannot hold a job for minutes; a deploy does not cut an email in half | — |
 | **Fake payment provider behind an interface**, Mailpit + `EMAIL_FAILURE_RATE` for email | Real providers are out of scope; failure injection demonstrates retries locally | Webhooks and provider-specific errors are not exercised |
 
 ## Business assumptions
@@ -176,7 +187,7 @@ Rules that were unclear in the brief and how we decided them.
 - "My orders" shows the 50 most recent orders.
 - The customer has **10 minutes** to pay. A failed payment does not end the order; it can be retried until the deadline. After the deadline the order becomes `EXPIRED`, and stock and coupon are released.
 - Payment status: `PENDING` → `PAID` | `EXPIRED`; `PAID` → `REFUND_PENDING` → `REFUNDED`. Order status: `AWAITING_PAYMENT` → `CONFIRMED` → `REFUNDED`, or `AWAITING_PAYMENT` → `CANCELLED`.
-- The confirmation email is sent after a successful payment only: HTML order summary plus a PDF "DEMO INVOICE" (demo seller details, not a legal VAT invoice). A failed payment is shown on the site only. Email failures never change the payment or order status.
+- The confirmation email is sent after a successful payment only: HTML order summary plus a PDF "DEMO INVOICE" (demo seller details, invoice number `DEMO-<order number>`, not a legal VAT invoice). It is sent to the email of the customer account; an address that does not exist fails the notification at once and support re-sends it after the address is fixed. A failed payment is shown on the site only. Email failures never change the payment or order status.
 - A payment attempt is recorded only when the payment provider was actually called. Clicking "Pay" on an expired or already paid order is rejected without an attempt.
 - The amount charged is always the order total stored on the server; the client cannot send an amount.
 - The coupon is used up (`expired = true`) when the order is paid and stays linked to that order.
@@ -195,13 +206,20 @@ Rules that were unclear in the brief and how we decided them.
 - **No cap on backorders.** A product with `allowSellingWhenOutOfStock` can be ordered without limit. In a real shop the product team would own e.g. a `backorderLimit` field; the Orders module would only need to add it to the stock reservation condition.
 
 - **Prices are taken from the pre-check.** If a product price changed in the milliseconds between the quote pre-check and the transaction, the order keeps the earlier price. Product management is out of scope, so prices do not change in this system.
-- **Reservations of unpaid orders are released by the expiry routine** (`expireOverdueOrders()`, implemented and tested). Until the worker schedules it (next step) nothing runs it automatically. With the worker, release happens within one sweep cycle (~15 s) after `expiresAt`; during that time the coupon is still reported as "in use" and payment is already refused.
+- **Reservations of unpaid orders are released within one sweep cycle** (~15 s) after `expiresAt`; during that time the coupon is still reported as "in use" and payment is already refused.
+- **A confirmation email can rarely be sent twice** (at-least-once, see Technical decisions).
+- **Bull Board has no authentication**; it listens on localhost only.
+- **The demo invoice is not a legal VAT invoice** (no gap-free invoice numbering, demo seller data).
 - **Expiry failures are only logged.** An order whose expiry keeps failing (e.g. a bug) is retried on every run and logged each time; with 100 such orders the batch would stop making progress. Production would add a metric and an alert on failed expiries.
 - **`expiresAt` is set from the API server's clock** while payment and expiry compare it with the database clock. With NTP-synchronised servers the difference is negligible.
 
-_TODO_ – more limitations are added as the implementation progresses.
+_TODO_ – refunds.
 
 ## Production readiness
+
+- **Email provider** (SES / SendGrid / Postmark) instead of Mailpit, with bounce and complaint **webhooks** marking notifications `FAILED`, and the notification id as idempotency key / `Message-ID`.
+- **Bull Board behind VPN or admin SSO**; metrics and alerts on failed jobs, failed expiries, outbox events older than a minute and confirmations stuck in `PENDING`.
+- **Re-drive as an admin action** instead of a script.
 
 - **Order list pagination:** cursor pagination on the order number (`GET /api/orders?cursor=1042` → `nextCursor`), so new orders don't shift pages and large histories stay fast.
 - **Price-change check on "Place order":** the client sends the reviewed `expectedTotalMinor`; the server rejects with `409 PRICE_CHANGED` if it differs. Not needed while prices cannot change.
@@ -212,7 +230,7 @@ _TODO_
 
 ## Testing
 
-Tests are written at three seams, each scenario at the cheapest seam that proves it:
+Tests are written at five seams, each scenario at the cheapest seam that proves it:
 
 1. **Pricing module** (pure functions, no database) – all money maths: the worked example, GB vs IE VAT, coupon category rules, half-up rounding at exactly .5, odd prices, totals as sums of rounded lines.
 2. **HTTP API** (Supertest + real Postgres test database) – customer identity, input validation, product availability per currency, stock, per-customer coupon lookup (expired / not found / in use / not applicable), and that the quote changes nothing in the database.
@@ -225,7 +243,10 @@ Tests are written at three seams, each scenario at the cheapest seam that proves
 3. **Expiry routine, called directly** (no HTTP – the worker will call it the same way): stock and coupon released, abandoned count +1, orders in the window and paid orders untouched, a second run does nothing, two concurrent runs expire each order once (fails without the `PENDING` condition), batch of 100.
    - **Payment versus expiry:** the provider is slowed until the deadline passes and the expiry routine runs meanwhile. It skips the order being paid (locked) but expires another overdue order in the same batch; the payment wins and its stock is not returned. Fails without `FOR UPDATE` in payment (the routine expires the order being paid) and without `SKIP LOCKED` (the routine waits for the payment and times out).
 
-_TODO_ – email and refund scenarios.
+4. **Worker jobs, called directly** (real database and Redis with a test queue prefix; email provider replaced in the test): relay publishes each event once (fails without `jobId`), an unpublishable event does not block the others; the email job sends once and marks `SENT`, never sends twice, keeps temporary failures (including a PDF failure) `PENDING` and rethrows, marks the last attempt and SMTP `550` `FAILED`; content (worked example `€1,035.22`, escaping, PDF with page breaks for 50 long lines); re-drive (failed and stuck, never overwrites a `FAILED` written by a job, keeps `FAILED` when Redis is down); schedulers registered once; named error logs; dashboard on the worker only and a second worker survives a taken port.
+5. **End to end** (Redis + BullMQ workers + Mailpit): payment is `PAID` immediately, the email fails twice and Mailpit receives **exactly one** confirmation; an email that always fails ends `FAILED` after 5 attempts while the order stays `PAID` (fails with 1 attempt instead of 5).
+
+_TODO_ – refund scenarios.
 
 ## AI-assisted development
 

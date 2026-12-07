@@ -6,7 +6,13 @@ import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { sendOrderConfirmation } from "../src/jobs/send-email.job";
 import { emailProvider, TemporaryEmailError } from "../src/providers/email.provider";
+import { renderInvoicePdf } from "../src/services/confirmation-email";
 import { resetDatabase } from "./helpers/database";
+
+vi.mock("../src/services/confirmation-email", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/services/confirmation-email")>();
+  return { ...actual, renderInvoicePdf: vi.fn(actual.renderInvoicePdf) };
+});
 
 const OLIVER = "oliver.bennett@example.com";
 
@@ -102,5 +108,23 @@ describe("sendOrderConfirmation", () => {
       paymentStatus: "PAID",
       orderStatus: "CONFIRMED",
     });
+  });
+
+  it("records a failure that happens before sending (e.g. the PDF cannot be rendered) and retries it", async () => {
+    vi.mocked(renderInvoicePdf).mockRejectedValueOnce(new Error("PDF rendering failed"));
+    const send = vi.spyOn(emailProvider, "send").mockResolvedValue();
+
+    await expect(sendOrderConfirmation(orderId, firstOfFive)).rejects.toThrow("PDF rendering failed");
+
+    expect(send).not.toHaveBeenCalled();
+    expect(await notification()).toMatchObject({ status: "PENDING", attempts: 1, lastError: "PDF rendering failed" });
+  });
+
+  it("marks the notification FAILED when a failure before sending happens on the last attempt", async () => {
+    vi.mocked(renderInvoicePdf).mockRejectedValueOnce(new Error("PDF rendering failed"));
+
+    await expect(sendOrderConfirmation(orderId, lastOfFive)).rejects.toThrow("PDF rendering failed");
+
+    expect(await notification()).toMatchObject({ status: "FAILED", attempts: 1, lastError: "PDF rendering failed" });
   });
 });

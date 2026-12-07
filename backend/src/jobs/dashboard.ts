@@ -19,3 +19,13 @@ export function createDashboardApp(queues: Queues) {
   app.use(DASHBOARD_PATH, serverAdapter.getRouter());
   return app;
 }
+
+export function startDashboard(queues: Queues, port: number) {
+  const server = createDashboardApp(queues).listen(port, "127.0.0.1", () => {
+    console.log(`Bull Board: http://localhost:${port}${DASHBOARD_PATH}`);
+  });
+  server.on("error", (error) => {
+    console.warn(`Bull Board not started on port ${port} (${error.message}); the worker keeps running without it`);
+  });
+  return server;
+}

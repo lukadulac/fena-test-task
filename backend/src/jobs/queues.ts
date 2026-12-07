@@ -19,10 +19,20 @@ export function queueOptions() {
   return { connection: { url: config.REDIS_URL, maxRetriesPerRequest: null }, prefix: config.QUEUE_PREFIX };
 }
 
+export function logErrorsOf(label: string) {
+  return (error: Error) => console.error(`${label}: ${error.message}`);
+}
+
+function createQueue(name: string) {
+  const queue = new Queue(name, queueOptions());
+  queue.on("error", logErrorsOf(`Queue ${name}`));
+  return queue;
+}
+
 export function createQueues() {
   return {
-    maintenance: new Queue(QUEUE_NAMES.maintenance, queueOptions()),
-    emails: new Queue(QUEUE_NAMES.emails, queueOptions()),
+    maintenance: createQueue(QUEUE_NAMES.maintenance),
+    emails: createQueue(QUEUE_NAMES.emails),
   };
 }
 

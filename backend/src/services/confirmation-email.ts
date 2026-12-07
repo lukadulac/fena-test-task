@@ -120,15 +120,11 @@ export function renderInvoicePdf(order: ConfirmationOrder): Promise<Buffer> {
     doc.font("Helvetica-Bold").text("Bill to");
     doc.font("Helvetica").text(order.customer.name).text(order.customer.email).text(`Delivery country: ${order.deliveryCountry}`);
 
-    const columns = [50, 250, 290, 360, 430, 490];
     const headers = ["Product", "Qty", "Unit price", "Discount", "VAT", "Total"];
-    doc.moveDown();
-    let y = doc.y;
-    doc.font("Helvetica-Bold");
-    headers.forEach((header, index) => doc.text(header, columns[index], y));
-    doc.font("Helvetica");
+    const pageBottom = doc.page.height - doc.page.margins.bottom;
+    let y = doc.y + 14;
+    y += drawTableRow(doc, headers, y, true);
     for (const item of order.items) {
-      y += 18;
       const values = [
         item.productName,
         String(item.quantity),
@@ -137,11 +133,17 @@ export function renderInvoicePdf(order: ConfirmationOrder): Promise<Buffer> {
         money(item.vatMinor),
         money(item.totalMinor),
       ];
-      values.forEach((value, index) => doc.text(value, columns[index], y, { width: index === 0 ? 190 : 65 }));
+      if (y + tableRowHeight(doc, values, false) > pageBottom) {
+        doc.addPage();
+        y = doc.page.margins.top;
+        y += drawTableRow(doc, headers, y, true);
+      }
+      y += drawTableRow(doc, values, y, false);
     }
+    doc.x = doc.page.margins.left;
+    doc.y = y;
 
-    doc.moveDown(2);
-    doc.x = 50;
+    doc.moveDown(1);
     if (order.couponCode) doc.text(`Coupon ${order.couponCode} (${order.couponPercentage}%)`);
     doc.text(`Net: ${money(order.netMinor)}`);
     doc.text(`Discount: ${money(order.discountMinor)}`);
@@ -153,4 +155,29 @@ export function renderInvoicePdf(order: ConfirmationOrder): Promise<Buffer> {
 
     doc.end();
   });
+}
+
+const TABLE_COLUMNS = [
+  { x: 50, width: 190 },
+  { x: 250, width: 35 },
+  { x: 290, width: 65 },
+  { x: 360, width: 65 },
+  { x: 430, width: 55 },
+  { x: 490, width: 60 },
+];
+const TABLE_ROW_GAP = 6;
+
+function tableRowHeight(doc: PDFKit.PDFDocument, values: string[], bold: boolean): number {
+  doc.font(bold ? "Helvetica-Bold" : "Helvetica");
+  const heights = values.map((value, index) => doc.heightOfString(value, { width: TABLE_COLUMNS[index]!.width }));
+  return Math.max(...heights) + TABLE_ROW_GAP;
+}
+
+function drawTableRow(doc: PDFKit.PDFDocument, values: string[], y: number, bold: boolean): number {
+  const height = tableRowHeight(doc, values, bold);
+  values.forEach((value, index) => {
+    const column = TABLE_COLUMNS[index]!;
+    doc.text(value, column.x, y, { width: column.width });
+  });
+  return height;
 }
