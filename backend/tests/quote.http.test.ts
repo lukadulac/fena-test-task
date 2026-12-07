@@ -97,7 +97,7 @@ describe("POST /api/orders/quote – customer identity", () => {
   });
 
   it("unknown paths under /api/orders still return the normal route-not-found 404", async () => {
-    const res = await request(app).get("/api/orders/typo");
+    const res = await request(app).get("/api/orders/some-id/typo");
 
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe("NOT_FOUND");

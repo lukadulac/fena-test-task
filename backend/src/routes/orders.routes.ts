@@ -6,3 +6,4 @@ export const ordersRouter = Router();
 
 ordersRouter.post("/quote", requireCustomer, ordersController.quote);
 ordersRouter.post("/", requireCustomer, ordersController.create);
+ordersRouter.get("/:id", requireCustomer, ordersController.show);

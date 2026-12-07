@@ -1,7 +1,7 @@
 import type { Customer, Order, OrderItem, PaymentAttempt } from "@fena/database";
 import type { CreateOrderRequest, OrderAction, OrderDetails, QuoteLine } from "@fena/shared";
 import { prisma } from "../db";
-import { CouponInUseError, InsufficientStockError } from "../errors/domain-errors";
+import { CouponInUseError, InsufficientStockError, OrderNotFoundError } from "../errors/domain-errors";
 import { quoteOrder } from "./quote.service";
 
 export const PAYMENT_WINDOW_MS = 10 * 60_000;
@@ -71,6 +71,15 @@ export async function placeOrder(customer: Customer, request: CreateOrderRequest
     return created;
   });
 
+  return toOrderDetails(order, new Date());
+}
+
+export async function getOrder(customer: Customer, orderId: string): Promise<OrderDetails> {
+  const order = await prisma.order.findFirst({
+    where: { id: orderId, customerId: customer.id },
+    include: withRelations,
+  });
+  if (!order) throw new OrderNotFoundError();
   return toOrderDetails(order, new Date());
 }
 

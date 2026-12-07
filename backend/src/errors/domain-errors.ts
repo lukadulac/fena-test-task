@@ -1,9 +1,5 @@
 import { AppError } from "./app-error";
 
-// Business-rule errors. Status codes:
-//   404 – the thing does not exist
-//   422 – the request is valid, but a business rule does not allow it
-
 export class CustomerNotFoundError extends AppError {
   constructor() {
     super(404, "CUSTOMER_NOT_FOUND", "No customer found with this email address");
@@ -49,5 +45,11 @@ export class CouponInUseError extends AppError {
 export class CouponNotApplicableError extends AppError {
   constructor(category: string) {
     super(422, "COUPON_NOT_APPLICABLE", `This coupon applies to ${category} only`);
+  }
+}
+
+export class OrderNotFoundError extends AppError {
+  constructor() {
+    super(404, "ORDER_NOT_FOUND", "Order not found");
   }
 }
