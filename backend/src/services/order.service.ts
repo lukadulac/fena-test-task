@@ -20,11 +20,13 @@ export const withRelations = {
   notifications: { where: { type: ORDER_CONFIRMATION } },
 } satisfies Prisma.OrderInclude;
 
+export function compareProductIds(a: { productId: string }, b: { productId: string }): number {
+  return a.productId < b.productId ? -1 : a.productId > b.productId ? 1 : 0;
+}
+
 export async function placeOrder(customer: Customer, request: CreateOrderRequest): Promise<OrderDetails> {
   const quote = await quoteOrder(customer, request);
-  const linesInLockOrder = [...quote.lines].sort((a, b) =>
-    a.productId < b.productId ? -1 : a.productId > b.productId ? 1 : 0,
-  );
+  const linesInLockOrder = [...quote.lines].sort(compareProductIds);
 
   const order = await prisma.$transaction(async (tx) => {
     for (const line of linesInLockOrder) {
