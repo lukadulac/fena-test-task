@@ -40,20 +40,24 @@ export async function registerSchedulers(queues: Queues) {
   );
 }
 
+export async function enqueueOrderConfirmation(queues: Queues, orderId: string, jobId: string) {
+  await queues.emails.add(
+    JOB_NAMES.sendOrderConfirmation,
+    { orderId },
+    {
+      jobId,
+      attempts: EMAIL_ATTEMPTS,
+      backoff: { type: "exponential", delay: config.EMAIL_RETRY_BASE_DELAY_MS },
+      removeOnComplete: 1000,
+      removeOnFail: false,
+    },
+  );
+}
+
 export async function publishOutboxEvent(queues: Queues, event: OutboxEventToPublish) {
   switch (event.type) {
     case "ORDER_PAID":
-      await queues.emails.add(
-        JOB_NAMES.sendOrderConfirmation,
-        { orderId: event.orderId },
-        {
-          jobId: event.id,
-          attempts: EMAIL_ATTEMPTS,
-          backoff: { type: "exponential", delay: config.EMAIL_RETRY_BASE_DELAY_MS },
-          removeOnComplete: 1000,
-          removeOnFail: false,
-        },
-      );
+      await enqueueOrderConfirmation(queues, event.orderId, event.id);
       return;
     default:
       throw new Error(`No queue for outbox event type ${event.type}`);

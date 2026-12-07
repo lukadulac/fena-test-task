@@ -10,7 +10,8 @@
     "start:worker": "tsx src/worker.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "redrive:emails": "tsx src/scripts/redrive-emails.ts"
   },
   "dependencies": {
     "@fena/database": "workspace:*",
