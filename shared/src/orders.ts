@@ -110,3 +110,12 @@ export interface OrderSummary {
 export interface OrdersListResponse {
   orders: OrderSummary[];
 }
+
+export const PAYMENT_OUTCOMES = ["SUCCESS", "FAILURE"] as const;
+export type PaymentOutcome = (typeof PAYMENT_OUTCOMES)[number];
+
+export const paymentRequestSchema = z.strictObject({
+  outcome: z.enum(PAYMENT_OUTCOMES),
+});
+
+export type PaymentRequest = z.infer<typeof paymentRequestSchema>;

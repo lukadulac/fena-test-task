@@ -53,3 +53,19 @@ export class OrderNotFoundError extends AppError {
     super(404, "ORDER_NOT_FOUND", "Order not found");
   }
 }
+
+export class OrderExpiredError extends AppError {
+  constructor(orderNumber: number) {
+    super(
+      422,
+      "ORDER_EXPIRED",
+      `The payment window for order #${orderNumber} has closed. Your items were released – please place a new order.`,
+    );
+  }
+}
+
+export class OrderNotPayableError extends AppError {
+  constructor(orderNumber: number) {
+    super(422, "ORDER_NOT_PAYABLE", `Order #${orderNumber} has already been paid`);
+  }
+}

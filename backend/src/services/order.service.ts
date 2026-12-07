@@ -7,9 +7,9 @@ import { quoteOrder } from "./quote.service";
 
 export const ORDER_LIST_LIMIT = 50;
 
-type OrderWithRelations = Order & { items: OrderItem[]; paymentAttempts: PaymentAttempt[] };
+export type OrderWithRelations = Order & { items: OrderItem[]; paymentAttempts: PaymentAttempt[] };
 
-const withRelations = {
+export const withRelations = {
   items: { orderBy: { productId: "asc" } },
   paymentAttempts: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
 } satisfies Prisma.OrderInclude;
@@ -122,7 +122,7 @@ export function actionsFor(order: Pick<Order, "paymentStatus" | "expiresAt">, no
   return [];
 }
 
-function toOrderDetails(order: OrderWithRelations, now: Date): OrderDetails {
+export function toOrderDetails(order: OrderWithRelations, now: Date): OrderDetails {
   return {
     id: order.id,
     number: order.number,
