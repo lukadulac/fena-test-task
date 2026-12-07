@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Country, Currency, ProductCategory } from "./index";
+import type { Country, Currency, OrderStatus, PaymentStatus, ProductCategory } from "./index";
 
 export const CUSTOMER_EMAIL_HEADER = "x-customer-email";
 
@@ -60,4 +60,36 @@ export interface QuoteResponse {
   coupon: CouponInfo | null;
   lines: QuoteLine[];
   totals: MoneyAmounts;
+}
+
+export const createOrderRequestSchema = quoteRequestSchema;
+export type CreateOrderRequest = QuoteRequest;
+
+export const ORDER_ACTIONS = ["PAY", "REQUEST_REFUND"] as const;
+export type OrderAction = (typeof ORDER_ACTIONS)[number];
+
+export interface PaymentAttemptInfo {
+  id: string;
+  status: "SUCCEEDED" | "FAILED";
+  amountMinor: number;
+  failureReason: string | null;
+  createdAt: string;
+}
+
+export interface OrderDetails {
+  id: string;
+  number: number;
+  createdAt: string;
+  paymentStatus: PaymentStatus;
+  orderStatus: OrderStatus;
+  currency: Currency;
+  deliveryCountry: Country;
+  vatRateBps: number;
+  coupon: CouponInfo | null;
+  lines: QuoteLine[];
+  totals: MoneyAmounts;
+  expiresAt: string;
+  serverTime: string;
+  paymentAttempts: PaymentAttemptInfo[];
+  actions: OrderAction[];
 }

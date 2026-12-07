@@ -1,0 +1,127 @@
+import type { Customer, Order, OrderItem, PaymentAttempt } from "@fena/database";
+import type { CreateOrderRequest, OrderAction, OrderDetails, QuoteLine } from "@fena/shared";
+import { prisma } from "../db";
+import { CouponInUseError, InsufficientStockError } from "../errors/domain-errors";
+import { quoteOrder } from "./quote.service";
+
+export const PAYMENT_WINDOW_MS = 10 * 60_000;
+
+type OrderWithRelations = Order & { items: OrderItem[]; paymentAttempts: PaymentAttempt[] };
+
+const withRelations = {
+  items: { orderBy: { productId: "asc" } },
+  paymentAttempts: { orderBy: { createdAt: "asc" } },
+} as const;
+
+export async function placeOrder(customer: Customer, request: CreateOrderRequest): Promise<OrderDetails> {
+  const quote = await quoteOrder(customer, request);
+  const linesInLockOrder = [...quote.lines].sort((a, b) => a.productId.localeCompare(b.productId));
+
+  const order = await prisma.$transaction(async (tx) => {
+    for (const line of linesInLockOrder) {
+      const reserved = await tx.product.updateMany({
+        where: {
+          id: line.productId,
+          OR: [{ inStock: { gte: line.quantity } }, { allowSellingWhenOutOfStock: true }],
+        },
+        data: { inStock: { decrement: line.quantity } },
+      });
+      if (reserved.count === 0) {
+        const product = await tx.product.findUniqueOrThrow({ where: { id: line.productId } });
+        throw new InsufficientStockError(line.name, product.inStock);
+      }
+    }
+
+    const created = await tx.order.create({
+      data: {
+        customerId: customer.id,
+        currency: quote.currency,
+        deliveryCountry: quote.deliveryCountry,
+        vatRateBps: quote.vatRateBps,
+        couponCode: quote.coupon?.code ?? null,
+        couponPercentage: quote.coupon?.percentage ?? null,
+        couponCategory: quote.coupon?.category ?? null,
+        ...quote.totals,
+        expiresAt: new Date(Date.now() + PAYMENT_WINDOW_MS),
+        items: {
+          create: quote.lines.map((line) => ({
+            productId: line.productId,
+            productName: line.name,
+            productCategory: line.category,
+            quantity: line.quantity,
+            unitPriceMinor: line.unitPriceMinor,
+            netMinor: line.netMinor,
+            discountMinor: line.discountMinor,
+            vatMinor: line.vatMinor,
+            totalMinor: line.totalMinor,
+          })),
+        },
+      },
+      include: withRelations,
+    });
+
+    if (quote.coupon) {
+      const reserved = await tx.coupon.updateMany({
+        where: { customerId: customer.id, code: quote.coupon.code, expired: false, reservedByOrderId: null },
+        data: { reservedByOrderId: created.id },
+      });
+      if (reserved.count === 0) throw new CouponInUseError(quote.coupon.code);
+    }
+
+    return created;
+  });
+
+  return toOrderDetails(order, new Date());
+}
+
+export function actionsFor(order: Pick<Order, "paymentStatus" | "expiresAt">, now: Date): OrderAction[] {
+  if (order.paymentStatus === "PENDING" && order.expiresAt > now) return ["PAY"];
+  if (order.paymentStatus === "PAID") return ["REQUEST_REFUND"];
+  return [];
+}
+
+function toOrderDetails(order: OrderWithRelations, now: Date): OrderDetails {
+  return {
+    id: order.id,
+    number: order.number,
+    createdAt: order.createdAt.toISOString(),
+    paymentStatus: order.paymentStatus,
+    orderStatus: order.orderStatus,
+    currency: order.currency,
+    deliveryCountry: order.deliveryCountry,
+    vatRateBps: order.vatRateBps,
+    coupon:
+      order.couponCode === null
+        ? null
+        : { code: order.couponCode, percentage: order.couponPercentage!, category: order.couponCategory },
+    lines: order.items.map(
+      (item): QuoteLine => ({
+        productId: item.productId,
+        name: item.productName,
+        category: item.productCategory,
+        quantity: item.quantity,
+        unitPriceMinor: item.unitPriceMinor,
+        netMinor: item.netMinor,
+        discountMinor: item.discountMinor,
+        vatMinor: item.vatMinor,
+        totalMinor: item.totalMinor,
+      }),
+    ),
+    totals: {
+      netMinor: order.netMinor,
+      discountMinor: order.discountMinor,
+      vatMinor: order.vatMinor,
+      totalMinor: order.totalMinor,
+    },
+    expiresAt: order.expiresAt.toISOString(),
+    serverTime: now.toISOString(),
+    paymentAttempts: order.paymentAttempts.map((attempt) => ({
+      id: attempt.id,
+      status: attempt.status,
+      amountMinor: attempt.amountMinor,
+      failureReason: attempt.failureReason,
+      createdAt: attempt.createdAt.toISOString(),
+    })),
+    actions: actionsFor(order, now),
+  };
+}

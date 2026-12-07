@@ -4,6 +4,5 @@ import { requireCustomer } from "../middleware/customer-identity";
 
 export const ordersRouter = Router();
 
-// requireCustomer is attached per route (not router-wide), so unknown paths
-// still get the normal "route not found" 404.
 ordersRouter.post("/quote", requireCustomer, ordersController.quote);
+ordersRouter.post("/", requireCustomer, ordersController.create);
