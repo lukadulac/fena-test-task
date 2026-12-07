@@ -3,7 +3,7 @@ import type { OrderDetails, PaymentOutcome } from "@fena/shared";
 import { prisma } from "../db";
 import { OrderExpiredError, OrderNotFoundError, OrderNotPayableError } from "../errors/domain-errors";
 import { paymentProvider } from "../providers/payment.provider";
-import { toOrderDetails, withRelations } from "./order.service";
+import { ORDER_CONFIRMATION, toOrderDetails, withRelations } from "./order.service";
 
 interface LockedOrder {
   id: string;
@@ -39,7 +39,23 @@ export async function payOrder(customer: Customer, orderId: string, outcome: Pay
         data: { orderId: order.id, status: "FAILED", amountMinor: order.totalMinor, failureReason: result.failureReason },
       });
     } else {
-      throw new Error("Successful payments are not implemented yet");
+      const confirmed = await tx.order.updateMany({
+        where: { id: order.id, paymentStatus: "PENDING" },
+        data: { paymentStatus: "PAID", orderStatus: "CONFIRMED", paidAt: new Date() },
+      });
+      if (confirmed.count !== 1) throw new OrderNotPayableError(order.number);
+      await tx.paymentAttempt.create({
+        data: {
+          orderId: order.id,
+          status: "SUCCEEDED",
+          amountMinor: order.totalMinor,
+          providerReference: result.providerReference,
+        },
+      });
+      await tx.coupon.updateMany({ where: { reservedByOrderId: order.id }, data: { expired: true } });
+      await tx.customer.update({ where: { id: customer.id }, data: { completedOrdersCount: { increment: 1 } } });
+      await tx.outboxEvent.create({ data: { type: "ORDER_PAID", orderId: order.id } });
+      await tx.notification.create({ data: { type: ORDER_CONFIRMATION, orderId: order.id } });
     }
 
     const updated = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: withRelations });

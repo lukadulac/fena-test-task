@@ -1,4 +1,4 @@
-import type { Customer, Order, OrderItem, PaymentAttempt, Prisma } from "@fena/database";
+import type { Customer, Notification, Order, OrderItem, PaymentAttempt, Prisma } from "@fena/database";
 import type { CreateOrderRequest, OrderAction, OrderDetails, OrdersListResponse, QuoteLine } from "@fena/shared";
 import { config } from "../config";
 import { prisma } from "../db";
@@ -6,12 +6,18 @@ import { CouponExpiredError, CouponInUseError, InsufficientStockError, OrderNotF
 import { quoteOrder } from "./quote.service";
 
 export const ORDER_LIST_LIMIT = 50;
+export const ORDER_CONFIRMATION = "ORDER_CONFIRMATION";
 
-export type OrderWithRelations = Order & { items: OrderItem[]; paymentAttempts: PaymentAttempt[] };
+export type OrderWithRelations = Order & {
+  items: OrderItem[];
+  paymentAttempts: PaymentAttempt[];
+  notifications: Notification[];
+};
 
 export const withRelations = {
   items: { orderBy: { productId: "asc" } },
   paymentAttempts: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+  notifications: { where: { type: ORDER_CONFIRMATION } },
 } satisfies Prisma.OrderInclude;
 
 export async function placeOrder(customer: Customer, request: CreateOrderRequest): Promise<OrderDetails> {
@@ -164,6 +170,13 @@ export function toOrderDetails(order: OrderWithRelations, now: Date): OrderDetai
       failureReason: attempt.failureReason,
       createdAt: attempt.createdAt.toISOString(),
     })),
+    confirmationEmail: confirmationEmailOf(order.notifications),
     actions: actionsFor(order, now),
   };
+}
+
+function confirmationEmailOf(notifications: Notification[]): OrderDetails["confirmationEmail"] {
+  const confirmation = notifications.find((notification) => notification.type === ORDER_CONFIRMATION);
+  if (!confirmation) return null;
+  return { status: confirmation.status, sentAt: confirmation.sentAt?.toISOString() ?? null };
 }

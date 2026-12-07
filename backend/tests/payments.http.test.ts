@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { CUSTOMER_EMAIL_HEADER, type OrderDetails } from "@fena/shared";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
-import { paymentProvider } from "../src/providers/payment.provider";
+import { FakePaymentProvider, paymentProvider } from "../src/providers/payment.provider";
 import { resetDatabase } from "./helpers/database";
 
 const OLIVER = "oliver.bennett@example.com";
@@ -70,6 +70,81 @@ describe("POST /api/orders/:id/payments – failed payment", () => {
 
     expect(second.status).toBe(201);
     expect(second.body.paymentAttempts).toHaveLength(2);
+  });
+});
+
+describe("POST /api/orders/:id/payments – successful payment", () => {
+  it("confirms the order, uses up the coupon, counts the order and records the confirmation email", async () => {
+    const order = await placeOlivers();
+
+    const res = await pay(OLIVER, order.id, { outcome: "SUCCESS" });
+
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      paymentStatus: "PAID",
+      orderStatus: "CONFIRMED",
+      actions: ["REQUEST_REFUND"],
+      confirmationEmail: { status: "PENDING", sentAt: null },
+      paymentAttempts: [{ status: "SUCCEEDED", amountMinor: order.totals.totalMinor, failureReason: null }],
+    });
+
+    const stored = await prisma.order.findUniqueOrThrow({ where: { id: order.id }, include: { paymentAttempts: true } });
+    expect(stored.paidAt).toBeInstanceOf(Date);
+    expect(stored.paymentAttempts[0]?.providerReference).toMatch(/^fake_/);
+
+    const coupon = await prisma.coupon.findUniqueOrThrow({ where: { customerId_code: { customerId: "cus_001", code: "WELCOME10" } } });
+    expect(coupon).toMatchObject({ expired: true, reservedByOrderId: order.id });
+
+    const customer = await prisma.customer.findUniqueOrThrow({ where: { id: "cus_001" } });
+    expect(customer).toMatchObject({ completedOrdersCount: 5, abandonedOrdersCount: 1 });
+
+    expect(await prisma.outboxEvent.findMany({ select: { type: true, orderId: true, publishedAt: true } })).toEqual([
+      { type: "ORDER_PAID", orderId: order.id, publishedAt: null },
+    ]);
+    expect(await prisma.notification.findMany({ select: { type: true, orderId: true, status: true } })).toEqual([
+      { type: "ORDER_CONFIRMATION", orderId: order.id, status: "PENDING" },
+    ]);
+  });
+
+  it("succeeds after a failed attempt; the failure sent nothing and counted nothing", async () => {
+    const order = await placeOlivers();
+
+    await pay(OLIVER, order.id, { outcome: "FAILURE" });
+    expect(await prisma.outboxEvent.count()).toBe(0);
+    expect(await prisma.notification.count()).toBe(0);
+    expect((await prisma.customer.findUniqueOrThrow({ where: { id: "cus_001" } })).completedOrdersCount).toBe(4);
+
+    const res = await pay(OLIVER, order.id, { outcome: "SUCCESS" });
+
+    expect(res.body.paymentStatus).toBe("PAID");
+    expect(res.body.paymentAttempts.map((attempt: { status: string }) => attempt.status)).toEqual(["FAILED", "SUCCEEDED"]);
+  });
+
+  it("does not offer an email status for an unpaid order", async () => {
+    const order = await placeOlivers();
+
+    expect(order.confirmationEmail).toBeNull();
+  });
+
+  it("never charges twice when Pay is clicked twice at the same time", async () => {
+    const order = await placeOlivers();
+    const slowProvider = new FakePaymentProvider();
+    const charge = vi.spyOn(paymentProvider, "charge").mockImplementation(async (chargeRequest) => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      return slowProvider.charge(chargeRequest);
+    });
+
+    const responses = await Promise.all([
+      pay(OLIVER, order.id, { outcome: "SUCCESS" }),
+      pay(OLIVER, order.id, { outcome: "SUCCESS" }),
+    ]);
+
+    expect(responses.map((res) => res.status).sort()).toEqual([201, 422]);
+    expect(responses.find((res) => res.status === 422)?.body.error.code).toBe("ORDER_NOT_PAYABLE");
+    expect(charge).toHaveBeenCalledTimes(1);
+    expect(await prisma.paymentAttempt.count()).toBe(1);
+    expect(await prisma.outboxEvent.count()).toBe(1);
+    expect((await prisma.customer.findUniqueOrThrow({ where: { id: "cus_001" } })).completedOrdersCount).toBe(5);
   });
 });
 

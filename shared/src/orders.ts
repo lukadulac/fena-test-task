@@ -76,6 +76,14 @@ export interface PaymentAttemptInfo {
   createdAt: string;
 }
 
+export const NOTIFICATION_STATUSES = ["PENDING", "SENT", "FAILED"] as const;
+export type NotificationStatus = (typeof NOTIFICATION_STATUSES)[number];
+
+export interface ConfirmationEmailInfo {
+  status: NotificationStatus;
+  sentAt: string | null;
+}
+
 export interface OrderDetails {
   id: string;
   number: number;
@@ -91,6 +99,7 @@ export interface OrderDetails {
   expiresAt: string;
   serverTime: string;
   paymentAttempts: PaymentAttemptInfo[];
+  confirmationEmail: ConfirmationEmailInfo | null;
   actions: OrderAction[];
 }
 
