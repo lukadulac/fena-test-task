@@ -1,11 +1,12 @@
 import { config } from "./config";
 import { prisma } from "./db";
+import { startEmailWorker } from "./jobs/email.worker";
 import { startMaintenanceWorker } from "./jobs/maintenance.worker";
 import { createQueues, registerSchedulers } from "./jobs/queues";
 
 const queues = createQueues();
 await registerSchedulers(queues);
-const workers = [startMaintenanceWorker(queues)];
+const workers = [startMaintenanceWorker(queues), startEmailWorker()];
 
 console.log(`Worker started (env: ${config.NODE_ENV}, queue prefix: ${config.QUEUE_PREFIX})`);
 
