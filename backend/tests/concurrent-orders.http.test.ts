@@ -3,7 +3,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { CUSTOMER_EMAIL_HEADER, type QuoteRequest } from "@fena/shared";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
-import { resetDatabase } from "./helpers/database";
+import { resetDatabase, waitUntilARequestWaitsForALock } from "./helpers/database";
 
 const OLIVER = "oliver.bennett@example.com";
 const HARRY = "harry.clarke@example.com";
@@ -21,17 +21,6 @@ const items = (...lines: [string, number][]): QuoteRequest["items"] =>
 
 async function stockOf(productId: string) {
   return (await prisma.product.findUniqueOrThrow({ where: { id: productId } })).inStock;
-}
-
-async function waitUntilARequestWaitsForALock() {
-  for (let attempt = 0; attempt < 250; attempt++) {
-    const [row] = await prisma.$queryRaw<{ waiting: bigint }[]>`
-      SELECT count(*) AS waiting FROM pg_stat_activity
-      WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-    if (row && row.waiting > 0n) return;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  throw new Error("The request never waited for the locked row");
 }
 
 beforeEach(resetDatabase);
