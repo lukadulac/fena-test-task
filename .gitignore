@@ -10,3 +10,4 @@ coverage/
 *.tsbuildinfo
 *skills
 database/src/generated/
+.scratch/

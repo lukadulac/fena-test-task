@@ -1,11 +1,6 @@
 import { z } from "zod";
-import type { Country, Currency, ProductCategory } from "./index";
+import type { Country, Currency, OrderStatus, PaymentStatus, ProductCategory } from "./index";
 
-/**
- * Identity stand-in for authentication: every customer endpoint reads the
- * customer's email from this header. In production it would be replaced by a
- * token/session without changing the endpoints.
- */
 export const CUSTOMER_EMAIL_HEADER = "x-customer-email";
 
 export const customerEmailSchema = z.string().trim().toLowerCase().pipe(z.email());
@@ -13,7 +8,6 @@ export const customerEmailSchema = z.string().trim().toLowerCase().pipe(z.email(
 export const MAX_QUANTITY_PER_LINE = 100;
 export const MAX_LINES_PER_ORDER = 50;
 
-/** Body of POST /api/orders/quote (and later POST /api/orders). */
 export const quoteRequestSchema = z.strictObject({
   items: z
     .array(
@@ -27,8 +21,6 @@ export const quoteRequestSchema = z.strictObject({
     .refine((items) => new Set(items.map((item) => item.productId)).size === items.length, {
       message: "Each product may appear only once; change its quantity instead",
     }),
-  // Codes are matched case-insensitively: trimmed and upper-cased here.
-  // An empty field (customer cleared the input) means "no coupon".
   couponCode: z
     .string()
     .trim()
@@ -40,7 +32,6 @@ export const quoteRequestSchema = z.strictObject({
 
 export type QuoteRequest = z.infer<typeof quoteRequestSchema>;
 
-/** All amounts are integer minor units (pence / cents) in the order currency. */
 export interface MoneyAmounts {
   netMinor: number;
   discountMinor: number;
@@ -53,11 +44,10 @@ export interface QuoteLine extends MoneyAmounts {
   name: string;
   category: ProductCategory | null;
   quantity: number;
-  /** One unit, excluding VAT. */
   unitPriceMinor: number;
 }
 
-export interface AppliedCoupon {
+export interface CouponInfo {
   code: string;
   percentage: number;
   category: ProductCategory | null;
@@ -66,9 +56,57 @@ export interface AppliedCoupon {
 export interface QuoteResponse {
   currency: Currency;
   deliveryCountry: Country;
-  /** Basis points: 2000 = 20%. */
   vatRateBps: number;
-  coupon: AppliedCoupon | null;
+  coupon: CouponInfo | null;
   lines: QuoteLine[];
   totals: MoneyAmounts;
+}
+
+export const createOrderRequestSchema = quoteRequestSchema;
+export type CreateOrderRequest = QuoteRequest;
+
+export const ORDER_ACTIONS = ["PAY", "REQUEST_REFUND"] as const;
+export type OrderAction = (typeof ORDER_ACTIONS)[number];
+
+export interface PaymentAttemptInfo {
+  id: string;
+  status: "SUCCEEDED" | "FAILED";
+  amountMinor: number;
+  failureReason: string | null;
+  createdAt: string;
+}
+
+export interface OrderDetails {
+  id: string;
+  number: number;
+  createdAt: string;
+  paymentStatus: PaymentStatus;
+  orderStatus: OrderStatus;
+  currency: Currency;
+  deliveryCountry: Country;
+  vatRateBps: number;
+  coupon: CouponInfo | null;
+  lines: QuoteLine[];
+  totals: MoneyAmounts;
+  expiresAt: string;
+  serverTime: string;
+  paymentAttempts: PaymentAttemptInfo[];
+  actions: OrderAction[];
+}
+
+export interface OrderSummary {
+  id: string;
+  number: number;
+  createdAt: string;
+  paymentStatus: PaymentStatus;
+  orderStatus: OrderStatus;
+  currency: Currency;
+  totalMinor: number;
+  itemCount: number;
+  expiresAt: string;
+  actions: OrderAction[];
+}
+
+export interface OrdersListResponse {
+  orders: OrderSummary[];
 }

@@ -78,6 +78,19 @@ The same code (e.g. `TECH20`) is expired for Aoife but valid for Harry and Conor
 | Headphones (electronics, coupon does not apply) | 289.99 | 0.00 | 66.70 | 356.69 |
 | **Order** | **938.99** | **97.35** | **193.58** | **€1,035.22** |
 
+## API
+
+Every customer endpoint identifies the customer by the `X-Customer-Email` header (no authentication, see Technical decisions). Errors always have the shape `{ "error": { "code", "message" } }`. Specs: [`docs/specs/`](docs/specs/), terms: [`docs/glossary.md`](docs/glossary.md).
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/me` | Customer profile: name, country, currency, VAT rate and usable coupons |
+| `GET /api/products` | Catalog: VAT-inclusive unit price in the customer's currency, availability (`IN_STOCK` / `BACKORDER` / `OUT_OF_STOCK` / `NOT_AVAILABLE_IN_REGION`), `stockLeft` when 1–5 |
+| `POST /api/orders/quote` | Order review for a cart: lines, discount, VAT, totals. Read-only |
+| `POST /api/orders` | Place order: reserves stock and coupon, snapshots prices, starts the 10-minute payment window. `201` with order details |
+| `GET /api/orders` | The customer's 50 most recent orders (summary + actions) |
+| `GET /api/orders/:id` | Order details: lines, totals, statuses, deadline, payment attempts, `actions` (`PAY`, `REQUEST_REFUND`) |
+
 ## Architecture
 
 _TODO_ – diagram in `docs/`, what is implemented / simulated / needed for production.
@@ -96,8 +109,15 @@ _TODO_ – diagram in `docs/`, what is implemented / simulated / needed for prod
 | **Pricing only on the server** (pure functions in `pricing.service.ts`), quote endpoint for the review step | One implementation of money rules, easy to unit test; the frontend cannot show a total different from what is charged | An extra request when the cart changes |
 | **Integer minor units, per-line half-up rounding**, prices/VAT/coupon snapshotted on the order | No floating-point errors; later price or coupon changes do not alter existing orders | Totals can differ by a cent from rounding the order total once; this is the documented rule |
 | **Double-submit protection: disabled button while the request runs + atomic conditional transitions** (no idempotency keys) | A second "Pay" finds the order already `PAID` and is rejected, so there is never a double payment; a duplicate "Place order" cannot take the same coupon and its order simply expires. Simple and enough for a fake provider | A duplicate order can briefly hold stock. In production, "Place order" and "Pay" would take an `Idempotency-Key` header and pass it on to the payment provider |
+| **"Place order" = quote as a pre-check + one transaction as the authority.** The transaction reserves stock with a conditional update per line (`inStock >= qty` or backorder allowed), inserts the order with its snapshot, then reserves the coupon with a conditional update (`not expired and not reserved`). 0 rows updated → error → everything rolls back | The same code prices the review and the order, so they cannot differ. The conditional `UPDATE` is what makes concurrent orders safe: Postgres locks the row, the second request waits and re-checks the condition against the committed value | A conflict detected only inside the transaction returns the same error as the quote, so the frontend has one way to handle it |
+| **Busy-database errors → `503 TRY_AGAIN`** (Prisma `P2028` transaction timeout, `P2034` write conflict / deadlock), with `Retry-After: 1` | Under a burst of orders for the same product, transactions queue on the row lock; one that waits longer than Prisma's 5 s limit is rolled back. The customer gets a clear "try again" instead of a 500, and nothing is reserved. Verified by holding the Monitor row lock for 7 s | The customer has to retry. In production: a client retry with backoff, and monitoring of how often it happens |
+| **Stock rows are locked in product-id order** (plain string comparison, not locale-aware) | Two orders for the same products always lock them in the same order, so they cannot deadlock each other; the order is the same on every server regardless of locale | None worth mentioning; one `sort` |
+| **Conflicts return `422` with the quote's codes** (`INSUFFICIENT_STOCK`, `COUPON_IN_USE`), not `409` | For the customer it is the same situation whether it is found in the review or at placement; the frontend reacts to `error.code` | Less "pure" HTTP semantics |
+| **The server computes `actions` for each order** (`PAY` while pending and before the deadline, `REQUEST_REFUND` when paid) | Business rules stay on the server; the UI renders only the buttons it receives, and list and details use the same function | The UI cannot show an action the server has not implemented yet |
+| **Order list returns `{ orders }`, the 50 most recent, no pagination** | A demo customer has a handful of orders; the limit keeps the response bounded; the object shape allows adding `nextCursor` later without breaking clients | A customer with more than 50 orders cannot see the older ones (see Production readiness) |
 | **Cart only in the browser**; the order is created on "Place order" | No server state for carts that are never bought; stock is reserved only for real orders | Cart is not shared across devices |
 | **Identification by email in the `X-Customer-Email` header**, no authentication | Authentication is out of scope; the email is required anyway to create an order. One rule for every customer endpoint; the email stays out of URLs and logs; in production the header is replaced by a token without changing the endpoints | Anyone who knows an email can act as that customer (see Limitations) |
+| **Concurrency tests with real parallel requests and with a held row lock** | `Promise.all` proves the outcome of a race; holding `SELECT … FOR UPDATE` on the Monitor/coupon row makes the request pass the quote and then wait inside its transaction, so the in-transaction check and the rollback are tested deterministically, independent of timing | The lock-based tests are a little more code to read |
 | **Integration tests against a real Postgres test database** (`fena_test`), reset + re-seeded before each test file, files run one at a time | Stock, coupon and status rules live partly in SQL conditions; only a real database proves them. Seed data doubles as test fixtures | Tests need Docker running and are slower than mocks |
 | **Express 5 + Zod**, routes → controllers → services | Familiar and readable; Express 5 forwards async errors; Zod validates input and env at the boundary; services are reused by the worker and tested directly | Less built-in structure than e.g. NestJS, so conventions are documented instead |
 | **Prisma used directly in services** (no repository layer) | Less indirection for a module of this size | Services depend on Prisma; a repository layer could be introduced if the module grows |
@@ -115,7 +135,10 @@ Rules that were unclear in the brief and how we decided them.
 - The customer identifies by email before browsing (no login, no password). An unknown email is rejected. "My orders" shows the orders of that email. Emails are compared case-insensitively.
 - Prices depend on the customer: order currency = `customer.orderCurrency`, VAT rate = `customer.deliveryCountry`. A GB customer may pay in EUR and an IE customer in GBP.
 - The catalog shows prices **including VAT** in the customer's currency. A product without a price in that currency is shown as "Not available in your region" and cannot be ordered (the API rejects it too).
-- An out-of-stock product can be ordered only if `allowSellingWhenOutOfStock` is true.
+- An out-of-stock product can be ordered only if `allowSellingWhenOutOfStock` is true. The catalog shows it as `BACKORDER` ("Ships when back in stock") so the customer knows delivery takes longer.
+- The catalog shows "Only N left" for 1–5 units; above that the exact stock is not revealed. Products that can be backordered never show it, because they cannot run out.
+- The catalog shows the unit price including VAT. Checkout totals are authoritative: VAT is rounded per line, so 3 × Gift Card Sleeve costs £11.99 while 3 × the catalog price (£4.00) would be £12.00.
+- The customer profile lists only usable coupons (not expired, not reserved), so the customer can pick one instead of typing it. Order counters are internal and not shown to the customer.
 - `allowSellingWhenOutOfStock = true` means **unlimited backorders**: stock may go below zero (`-2` = 2 units owed). The existing field is a plain boolean with no limit, and product management is out of scope. Expiry and refund add the reserved quantity back, so stock always balances.
 
 **Pricing**
@@ -137,6 +160,12 @@ Rules that were unclear in the brief and how we decided them.
 
 **Orders and payments**
 - The order is created before payment ("Place order"), with status `PENDING`; stock and coupon are reserved at that moment.
+- "Place order" prices the cart again. If something changed since the review, the order has the current amount and the payment screen shows it before the customer pays; if stock or the coupon is gone, the order is rejected and the cart stays as it was.
+- A customer may have several orders awaiting payment at the same time (no rule against it in the brief); each reserves its own stock, and a coupon can still be in only one.
+- The cart is emptied after "Place order". "Order again" (frontend) copies an order's lines back into the cart and goes through the review again.
+- Between the deadline and the next expiry sweep (a few seconds) an order still shows `PENDING`, but without the `PAY` action; payment is refused by the server.
+- Order numbers start at `#1` and may have gaps: an order rejected inside the transaction (e.g. a lost race for a coupon) has already taken a number from the Postgres sequence. Numbers only need to be unique and increasing, not consecutive. Another customer's order is reported as "not found", so its existence is not revealed.
+- "My orders" shows the 50 most recent orders.
 - The customer has **10 minutes** to pay. A failed payment does not end the order; it can be retried until the deadline. After the deadline the order becomes `EXPIRED`, and stock and coupon are released.
 - Payment status: `PENDING` → `PAID` | `EXPIRED`; `PAID` → `REFUND_PENDING` → `REFUNDED`. Order status: `AWAITING_PAYMENT` → `CONFIRMED` → `REFUNDED`, or `AWAITING_PAYMENT` → `CANCELLED`.
 - The confirmation email is sent after a successful payment. Email failures never change the payment or order status.
@@ -153,9 +182,17 @@ Rules that were unclear in the brief and how we decided them.
 - **The whole test suite needs Docker**, including the pure pricing unit tests, because the test setup migrates the test database before any file runs. Splitting unit and integration tests into separate Vitest projects would let unit tests run without a database.
 - **No cap on backorders.** A product with `allowSellingWhenOutOfStock` can be ordered without limit. In a real shop the product team would own e.g. a `backorderLimit` field; the Orders module would only need to add it to the stock reservation condition.
 
+- **Prices are taken from the pre-check.** If a product price changed in the milliseconds between the quote pre-check and the transaction, the order keeps the earlier price. Product management is out of scope, so prices do not change in this system.
+- **Reservations of unpaid orders are released by the expiry sweep**, which arrives with the worker (next step). Until then an unpaid order keeps its stock and coupon after the deadline (`pnpm db:reset` restores the demo data). With the worker, release happens within one sweep cycle (~15 s) after `expiresAt`; during that time the coupon is still reported as "in use".
+- **`expiresAt` uses the API server's clock** while payment will compare it with the database clock. With NTP-synchronised servers the difference is negligible.
+
 _TODO_ – more limitations are added as the implementation progresses.
 
 ## Production readiness
+
+- **Order list pagination:** cursor pagination on the order number (`GET /api/orders?cursor=1042` → `nextCursor`), so new orders don't shift pages and large histories stay fast.
+- **Price-change check on "Place order":** the client sends the reviewed `expectedTotalMinor`; the server rejects with `409 PRICE_CHANGED` if it differs. Not needed while prices cannot change.
+- **Idempotency keys** for "Place order" and "Pay" (see Technical decisions).
 
 _TODO_
 
@@ -165,8 +202,12 @@ Tests are written at two seams, each scenario at the cheapest seam that proves i
 
 1. **Pricing module** (pure functions, no database) – all money maths: the worked example, GB vs IE VAT, coupon category rules, half-up rounding at exactly .5, odd prices, totals as sums of rounded lines.
 2. **HTTP API** (Supertest + real Postgres test database) – customer identity, input validation, product availability per currency, stock, per-customer coupon lookup (expired / not found / in use / not applicable), and that the quote changes nothing in the database.
+   - Profile and catalog: usable coupons only, all four availability values, `stockLeft` boundary, VAT-inclusive prices per customer.
+   - Placing an order: worked example, order totals equal quote totals, stock and coupon reserved, backorder below zero, every rejection leaves the database unchanged.
+   - **Concurrency:** two customers race for the last Monitor (exactly one wins, stock never below 0); the loser's other reservations are rolled back; one coupon cannot end up in two orders. Two tests hold a row lock so the conflict is guaranteed to be detected *inside* the transaction, proving the rollback deterministically. A mutation check (removing the `inStock >= qty` or `reservedByOrderId IS NULL` condition) makes these tests fail.
+   - Details and list: snapshot survives price changes, actions per status and after the deadline, another customer's order → 404, newest first, 50 limit.
 
-_TODO_ – order creation, payments, expiry, email and refund scenarios.
+_TODO_ – payments, expiry, email and refund scenarios.
 
 ## AI-assisted development
 
