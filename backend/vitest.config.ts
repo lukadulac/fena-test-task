@@ -16,7 +16,7 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
     environment: "node",
-    env: { NODE_ENV: "test", DATABASE_URL: testDatabaseUrl, PAYMENT_WINDOW_MINUTES: "10" },
+    env: { NODE_ENV: "test", DATABASE_URL: testDatabaseUrl, PAYMENT_WINDOW_MINUTES: "10", QUEUE_PREFIX: "fena-test" },
     globalSetup: ["tests/global-setup.ts"],
     fileParallelism: false,
   },

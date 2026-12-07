@@ -15,7 +15,9 @@
   "dependencies": {
     "@fena/database": "workspace:*",
     "@fena/shared": "workspace:*",
+    "bullmq": "^6.7.13",
     "express": "^5.3.0",
+    "ioredis": "^6.1.1",
     "tsx": "^4.23.15",
     "zod": "^4.6.7"
   },
