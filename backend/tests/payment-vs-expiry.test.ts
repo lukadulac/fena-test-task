@@ -36,7 +36,7 @@ describe("payment versus expiry", () => {
     await prisma.order.update({ where: { id: abandoned.id }, data: { expiresAt: new Date(Date.now() - 1_000) } });
 
     let expiredWhilePaying: number | undefined;
-    const realProvider = new FakePaymentProvider();
+    const realProvider = new FakePaymentProvider(0);
     vi.spyOn(paymentProvider, "charge").mockImplementation(async (chargeRequest) => {
       await sleep(deadline.getTime() - Date.now() + 200);
       expiredWhilePaying = await expireOverdueOrders();

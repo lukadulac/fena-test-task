@@ -19,6 +19,7 @@
     "db:seed": "pnpm --filter @fena/database db:seed",
     "db:reset": "pnpm --filter @fena/database db:reset",
     "db:studio": "pnpm --filter @fena/database db:studio",
-    "redrive:emails": "pnpm --filter @fena/backend redrive:emails"
+    "redrive:emails": "pnpm --filter @fena/backend redrive:emails",
+    "redrive:refunds": "pnpm --filter @fena/backend redrive:refunds"
   }
 }

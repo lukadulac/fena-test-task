@@ -128,7 +128,7 @@ describe("POST /api/orders/:id/payments – successful payment", () => {
 
   it("never charges twice when Pay is clicked twice at the same time", async () => {
     const order = await placeOlivers();
-    const slowProvider = new FakePaymentProvider();
+    const slowProvider = new FakePaymentProvider(0);
     const charge = vi.spyOn(paymentProvider, "charge").mockImplementation(async (chargeRequest) => {
       await new Promise((resolve) => setTimeout(resolve, 200));
       return slowProvider.charge(chargeRequest);

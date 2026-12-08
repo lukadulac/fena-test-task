@@ -1,5 +1,5 @@
 import type { Customer, Notification, Order, OrderItem, PaymentAttempt, Prisma } from "@fena/database";
-import type { CreateOrderRequest, OrderAction, OrderDetails, OrdersListResponse, QuoteLine } from "@fena/shared";
+import type { CreateOrderRequest, EmailNotificationInfo, OrderAction, OrderDetails, OrdersListResponse, QuoteLine } from "@fena/shared";
 import { config } from "../config";
 import { prisma } from "../db";
 import { CouponExpiredError, CouponInUseError, InsufficientStockError, OrderNotFoundError } from "../errors/domain-errors";
@@ -7,6 +7,7 @@ import { quoteOrder } from "./quote.service";
 
 export const ORDER_LIST_LIMIT = 50;
 export const ORDER_CONFIRMATION = "ORDER_CONFIRMATION";
+export const REFUND_CONFIRMATION = "REFUND_CONFIRMATION";
 
 export type OrderWithRelations = Order & {
   items: OrderItem[];
@@ -17,7 +18,7 @@ export type OrderWithRelations = Order & {
 export const withRelations = {
   items: { orderBy: { productId: "asc" } },
   paymentAttempts: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
-  notifications: { where: { type: ORDER_CONFIRMATION } },
+  notifications: { where: { type: { in: [ORDER_CONFIRMATION, REFUND_CONFIRMATION] } } },
 } satisfies Prisma.OrderInclude;
 
 export function compareProductIds(a: { productId: string }, b: { productId: string }): number {
@@ -172,13 +173,16 @@ export function toOrderDetails(order: OrderWithRelations, now: Date): OrderDetai
       failureReason: attempt.failureReason,
       createdAt: attempt.createdAt.toISOString(),
     })),
-    confirmationEmail: confirmationEmailOf(order.notifications),
+    confirmationEmail: emailNotificationOf(order.notifications, ORDER_CONFIRMATION),
+    refundRequestedAt: order.refundRequestedAt?.toISOString() ?? null,
+    refundedAt: order.refundedAt?.toISOString() ?? null,
+    refundEmail: emailNotificationOf(order.notifications, REFUND_CONFIRMATION),
     actions: actionsFor(order, now),
   };
 }
 
-function confirmationEmailOf(notifications: Notification[]): OrderDetails["confirmationEmail"] {
-  const confirmation = notifications.find((notification) => notification.type === ORDER_CONFIRMATION);
-  if (!confirmation) return null;
-  return { status: confirmation.status, sentAt: confirmation.sentAt?.toISOString() ?? null };
+function emailNotificationOf(notifications: Notification[], type: string): EmailNotificationInfo | null {
+  const notification = notifications.find((candidate) => candidate.type === type);
+  if (!notification) return null;
+  return { status: notification.status, sentAt: notification.sentAt?.toISOString() ?? null };
 }

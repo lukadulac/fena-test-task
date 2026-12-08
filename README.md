@@ -29,7 +29,8 @@ pnpm infra:up        # Postgres :5433, Redis :6379, Mailpit SMTP :1025 / UI http
 pnpm dev             # API http://localhost:3000 + web http://localhost:5173
 pnpm dev:worker      # background worker (separate terminal): expiry every 15 s, outbox relay every 2 s, emails
                      # Bull Board (queues, retries, failed jobs): http://localhost:3001/queues
-pnpm redrive:emails  # re-queue failed or stuck order confirmations after fixing the cause
+pnpm redrive:emails  # re-queue failed or stuck emails (order and refund confirmations) after fixing the cause
+pnpm redrive:refunds # re-queue refunds stuck in REFUND_PENDING for more than 15 minutes
 
 pnpm test            # automated tests (need `pnpm infra:up`; use the separate fena_test database)
 pnpm typecheck
@@ -50,6 +51,8 @@ pnpm db:studio                    # browse data in Prisma Studio
 **To see expiry without waiting 10 minutes**, set `PAYMENT_WINDOW_MINUTES=1` in `.env` and restart the API and the worker. The brief's 10 minutes is the default.
 
 **To see email retries**, set `EMAIL_FAILURE_RATE=0.5` and restart the worker: some confirmation attempts fail, are retried with backoff (5, 10, 20, 40 s) and end up in Mailpit (http://localhost:8025) exactly once. The order stays paid the whole time; Bull Board shows the failed and retried attempts.
+
+**To see refund retries**, set `REFUND_FAILURE_RATE=0.5` and restart the worker: some refund attempts fail at the fake payment provider and are retried with backoff (5, 10, 20, 40 s). The order shows "Refund pending" until one succeeds, then `REFUNDED` and the refund email arrives in Mailpit. If all 5 attempts fail the order stays `REFUND_PENDING` and `pnpm redrive:refunds` queues it again (after 15 minutes).
 
 Seed data was created for this task (confirmed by Fena) and lives in `database/seed-data/`. Each record covers a specific case. There is no password; you identify yourself with one of these emails.
 
@@ -95,8 +98,9 @@ Every customer endpoint identifies the customer by the `X-Customer-Email` header
 | `POST /api/orders/quote` | Order review for a cart: lines, discount, VAT, totals. Read-only |
 | `POST /api/orders` | Place order: reserves stock and coupon, snapshots prices, starts the 10-minute payment window. `201` with order details |
 | `GET /api/orders` | The customer's 50 most recent orders (summary + actions) |
-| `GET /api/orders/:id` | Order details: lines, totals, statuses, deadline, payment attempts, confirmation email status, `actions` (`PAY`, `REQUEST_REFUND`) |
+| `GET /api/orders/:id` | Order details: lines, totals, statuses, deadline, payment attempts, confirmation and refund email status, refund dates, `actions` (`PAY`, `REQUEST_REFUND`) |
 | `POST /api/orders/:id/payments` | Simulated payment, body `{ "outcome": "SUCCESS" \| "FAILURE" }`. `201` with order details for both outcomes (a declined card is a recorded attempt, not an HTTP error); `422 ORDER_EXPIRED` / `ORDER_NOT_PAYABLE` when the order cannot be paid |
+| `POST /api/orders/:id/refund` | Request a full refund of a paid order, no body. `202` with order details (`REFUND_PENDING`); the worker refunds it shortly after. `422 ORDER_NOT_REFUNDABLE` when the order is not paid |
 
 ## Architecture
 
@@ -112,7 +116,10 @@ _TODO_ – diagram in `docs/`, what is implemented / simulated / needed for prod
 | **Redis + BullMQ** for background jobs | Retries with exponential backoff, repeatable jobs, failed-job retention and a dashboard (Bull Board) out of the box | One more piece of infrastructure to run |
 | **Separate worker process** (`src/worker.ts`, same codebase as the API) | Background work runs independently of API requests and of the browser; API and workers scale separately | Two processes to deploy and monitor |
 | **Expiry by a repeatable sweep job (every ~15 s)** + deadline check in the payment endpoint | Works with no customer activity, survives restarts (`expires_at` is in the DB), runs once across all workers; the payment check means a sweep delay can never allow a late payment | An order may show `PENDING` for a few seconds after its deadline until the sweep runs |
-| **Asynchronous refund** (`REFUND_PENDING` → worker → `REFUNDED`) | Mirrors real payment providers, where refunds are not instant; uses the same outbox/queue path | The UI must show an intermediate status |
+| **Asynchronous refund** (`REFUND_PENDING` → worker → `REFUNDED`). The request locks the order, checks `PAID` and writes `REFUND_PENDING` + a `REFUND_REQUESTED` outbox event in one transaction (`202`); the relay puts it on a separate `refunds` queue | Mirrors real payment providers, where refunds are not instant; the customer gets an answer at once; a request committed while Redis is down is processed later; a double click gets `ORDER_NOT_REFUNDABLE` and creates one event. A separate queue keeps refunds independent of email load | The UI must show an intermediate status |
+| **Refund job = lock, refund, record – in one transaction**, like payment: `SELECT … FOR UPDATE` on the order; anything other than `REFUND_PENDING` → skip without calling the provider; refund the full total via the provider (referencing the successful charge); then `REFUNDED`, stock returned (product-id order), `completedOrdersCount − 1`, an `ORDER_REFUNDED` outbox event and a refund notification | The job is idempotent: a redelivered or re-driven job, or two workers, refund once (proven by a test that fails without the lock). If the provider fails the transaction rolls back and nothing changes | Same trade-off as payment: a provider call inside a transaction. If the transaction hit Prisma's 5 s timeout *after* the provider refunded, it would roll back and the retry would refund again – harmless with the instant fake, which is why production uses an idempotency key and the provider's refund webhook (see Production readiness). An order without a successful charge is never refunded: the job fails at once without retries |
+| **Refund failures: 5 attempts with exponential backoff, then the order stays `REFUND_PENDING`** (no `REFUND_FAILED` status, no refund-attempts table); `pnpm redrive:refunds` queues refunds pending for more than 15 minutes with a new job id | Money is never half-refunded and the order never claims a refund that did not happen; failures are visible in Bull Board and the logs; re-queuing is safe because the job is idempotent | Support needs the dashboard to see why a refund failed; the customer sees "Refund pending" until it is fixed. Re-drive does not check whether an older job for the order is still waiting, so an order can get two jobs; the second one is skipped (`REFUNDED`) or waits for the lock, so the money is returned once. Up to 100 orders per run |
+| **Refund confirmation email through the same outbox → `emails` queue → email job** as the order confirmation (one send routine, a renderer per notification type; HTML only) | Same guarantees as the confirmation: never lost, retried, never sent twice by retries, failures never change the order | The email arrives a few seconds after the refund (one more relay cycle) |
 | **Pricing only on the server** (pure functions in `pricing.service.ts`), quote endpoint for the review step | One implementation of money rules, easy to unit test; the frontend cannot show a total different from what is charged | An extra request when the cart changes |
 | **Integer minor units, per-line half-up rounding**, prices/VAT/coupon snapshotted on the order | No floating-point errors; later price or coupon changes do not alter existing orders | Totals can differ by a cent from rounding the order total once; this is the documented rule |
 | **Double-submit protection: disabled button while the request runs + atomic conditional transitions** (no idempotency keys) | A second "Pay" waits for the order lock, then finds the order already `PAID` and is rejected before reaching the provider, so there is never a double payment (proven by a test with a slowed provider); a duplicate "Place order" cannot take the same coupon and its order simply expires. Simple and enough for a fake provider | A duplicate order can briefly hold stock. In production, "Place order" and "Pay" would take an `Idempotency-Key` header and pass it on to the payment provider |
@@ -194,7 +201,12 @@ Rules that were unclear in the brief and how we decided them.
 - The payment window is configurable (`PAYMENT_WINDOW_MINUTES`, default 10 as required).
 
 **Refunds**
-- Only full refunds of paid orders. The refund is processed asynchronously. Stock is returned on refund.
+- Only **full** refunds of **paid** orders; the amount is always the order total. No partial refunds or single-line refunds.
+- **No time limit** for requesting a refund (the brief names none; a real shop would have e.g. 14 or 30 days).
+- The customer who owns the order requests it; there is no approval step by the shop.
+- The refund is processed asynchronously: the order shows `REFUND_PENDING` (order status still `CONFIRMED`) until the worker has refunded it, then `REFUNDED` / `REFUNDED`.
+- On refund, stock is returned (also for backorder products) and `completedOrdersCount` goes down by 1. The coupon stays used up.
+- After the refund the customer gets a **refund email** (HTML: amount refunded, lines, coupon note; no PDF credit note). If the refund comes before the order confirmation was sent, the confirmation is still sent – the payment really happened. The two emails are independent jobs, so while the confirmation is being retried the refund email can arrive first.
 
 **Customer counters**
 - Paid → `completedOrdersCount + 1`; expired → `abandonedOrdersCount + 1`; refunded → `completedOrdersCount − 1`. Updated in the same transaction as the status change.
@@ -213,13 +225,15 @@ Rules that were unclear in the brief and how we decided them.
 - **Expiry failures are only logged.** An order whose expiry keeps failing (e.g. a bug) is retried on every run and logged each time; with 100 such orders the batch would stop making progress. Production would add a metric and an alert on failed expiries.
 - **`expiresAt` is set from the API server's clock** while payment and expiry compare it with the database clock. With NTP-synchronised servers the difference is negligible.
 
-_TODO_ – refunds.
+- **A refund whose 5 attempts failed waits for support.** It stays `REFUND_PENDING` until `pnpm redrive:refunds` is run (or the job is retried in Bull Board); there is no automatic re-drive or alert.
+- **No PDF credit note** for refunds; the refund email is a plain HTML summary.
 
 ## Production readiness
 
 - **Email provider** (SES / SendGrid / Postmark) instead of Mailpit, with bounce and complaint **webhooks** marking notifications `FAILED`, and the notification id as idempotency key / `Message-ID`.
 - **Bull Board behind VPN or admin SSO**; metrics and alerts on failed jobs, failed expiries, outbox events older than a minute and confirmations stuck in `PENDING`.
-- **Re-drive as an admin action** instead of a script.
+- **Re-drive as an admin action** instead of a script, for emails and refunds.
+- **Refunds with a real provider:** call the provider's refund API with an **idempotency key** (the order id) outside the database transaction, then a short transaction records `REFUNDED`; the provider's refund webhook confirms it. Alert on orders `REFUND_PENDING` for longer than e.g. 15 minutes. A refund window and a credit note (legal document) would be added with the finance team.
 
 - **Order list pagination:** cursor pagination on the order number (`GET /api/orders?cursor=1042` → `nextCursor`), so new orders don't shift pages and large histories stay fast.
 - **Price-change check on "Place order":** the client sends the reviewed `expectedTotalMinor`; the server rejects with `409 PRICE_CHANGED` if it differs. Not needed while prices cannot change.
@@ -246,7 +260,11 @@ Tests are written at five seams, each scenario at the cheapest seam that proves 
 4. **Worker jobs, called directly** (real database and Redis with a test queue prefix; email provider replaced in the test): relay publishes each event once (fails without `jobId`), an unpublishable event does not block the others; the email job sends once and marks `SENT`, never sends twice, keeps temporary failures (including a PDF failure) `PENDING` and rethrows, marks the last attempt and SMTP `550` `FAILED`; content (worked example `€1,035.22`, escaping, PDF with page breaks for 50 long lines); re-drive (failed and stuck, never overwrites a `FAILED` written by a job, keeps `FAILED` when Redis is down); schedulers registered once; named error logs; dashboard on the worker only and a second worker survives a taken port.
 5. **End to end** (Redis + BullMQ workers + Mailpit): payment is `PAID` immediately, the email fails twice and Mailpit receives **exactly one** confirmation; an email that always fails ends `FAILED` after 5 attempts while the order stays `PAID` (fails with 1 attempt instead of 5).
 
-_TODO_ – refund scenarios.
+**Refunds** (at the same seams):
+- HTTP: a paid order → `202`, `REFUND_PENDING`, one `REFUND_REQUESTED` event, nothing else changes yet; pending / expired / refund pending / refunded → `422`; double click → one `202` and one `422`, one event; another customer's order → `404`.
+- Refund service, called directly: full total refunded referencing the successful charge, stock back (Monitor 0 → 1, Sofa −1 → 0), completed −1, coupon stays used, one `ORDER_REFUNDED` event and a `PENDING` refund notification; a second run is skipped and calls the provider once; **two concurrent runs refund once** (fails without `FOR UPDATE`); a provider failure changes nothing.
+- Jobs: relay maps both refund events to their queues; refund email content and failure handling; re-drive of stuck refunds and failed refund emails.
+- End to end: pay → refund → relay → refund job → `REFUNDED` → Mailpit has the confirmation and the refund email; a provider outage on the first attempt is retried.
 
 ## AI-assisted development
 

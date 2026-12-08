@@ -24,11 +24,11 @@ describe("Bull Board dashboard", () => {
     expect(res.headers["content-type"]).toContain("text/html");
   });
 
-  it("lists the maintenance and emails queues", async () => {
+  it("lists the maintenance, emails and refunds queues", async () => {
     const res = await request(createDashboardApp(queues)).get("/queues/api/queues");
 
     expect(res.status).toBe(200);
-    expect(res.body.queues.map((queue: { name: string }) => queue.name).sort()).toEqual(["emails", "maintenance"]);
+    expect(res.body.queues.map((queue: { name: string }) => queue.name).sort()).toEqual(["emails", "maintenance", "refunds"]);
   });
 
   it("is not reachable through the public API", async () => {

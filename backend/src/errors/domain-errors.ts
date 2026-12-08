@@ -69,3 +69,15 @@ export class OrderNotPayableError extends AppError {
     super(422, "ORDER_NOT_PAYABLE", `Order #${orderNumber} has already been paid`);
   }
 }
+
+export class OrderNotRefundableError extends AppError {
+  constructor(orderNumber: number) {
+    super(422, "ORDER_NOT_REFUNDABLE", `Order #${orderNumber} cannot be refunded`);
+  }
+}
+
+export class NoChargeToRefundError extends Error {
+  constructor(orderId: string) {
+    super(`Order ${orderId} has no successful payment to refund`);
+  }
+}

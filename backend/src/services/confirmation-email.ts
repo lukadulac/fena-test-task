@@ -24,11 +24,11 @@ export function formatMoney(minor: number, currency: Currency, country: Country)
   return new Intl.NumberFormat(LOCALE[country], { style: "currency", currency }).format(minor / 100);
 }
 
-function formatDate(date: Date, country: Country): string {
+export function formatDate(date: Date, country: Country): string {
   return new Intl.DateTimeFormat(LOCALE[country], { dateStyle: "long", timeZone: TIME_ZONE[country] }).format(date);
 }
 
-function vatPercent(order: ConfirmationOrder): string {
+export function vatPercent(order: ConfirmationOrder): string {
   return `${order.vatRateBps / 100}%`;
 }
 
@@ -40,7 +40,7 @@ export function invoiceFileName(order: ConfirmationOrder): string {
   return `invoice-${invoiceNumber(order)}.pdf`;
 }
 
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   return text
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
@@ -49,7 +49,13 @@ function escapeHtml(text: string): string {
     .replaceAll("'", "&#39;");
 }
 
-export function renderConfirmationEmail(order: ConfirmationOrder): { subject: string; html: string } {
+export function couponHtml(order: ConfirmationOrder, note = ""): string {
+  if (!order.couponCode) return "";
+  const scope = order.couponCategory ? ` ${order.couponCategory}` : "";
+  return `<p>Coupon <strong>${escapeHtml(order.couponCode)}</strong> (${order.couponPercentage}% off${scope})${note}</p>`;
+}
+
+export function renderOrderLinesHtml(order: ConfirmationOrder): string {
   const money = (minor: number) => formatMoney(minor, order.currency, order.deliveryCountry);
   const cell = 'style="padding:6px 8px;border-bottom:1px solid #ddd"';
   const right = 'style="padding:6px 8px;border-bottom:1px solid #ddd;text-align:right"';
@@ -67,24 +73,26 @@ export function renderConfirmationEmail(order: ConfirmationOrder): { subject: st
     )
     .join("");
 
-  const coupon = order.couponCode
-    ? `<p>Coupon <strong>${escapeHtml(order.couponCode)}</strong> (${order.couponPercentage}% off${order.couponCategory ? ` ${order.couponCategory}` : ""})</p>`
-    : "";
-
-  const html = `<!doctype html>
-<html><body style="font-family:Arial,sans-serif;color:#222;max-width:640px">
-  <h2>Thank you for your order</h2>
-  <p>Hi ${escapeHtml(order.customer.name)},</p>
-  <p>Your payment for order <strong>#${order.number}</strong> was received on ${formatDate(order.paidAt ?? order.createdAt, order.deliveryCountry)}.</p>
-  <table style="border-collapse:collapse;width:100%">
+  return `<table style="border-collapse:collapse;width:100%">
     <thead><tr>
       <th ${cell}>Product</th><th ${right}>Qty</th><th ${right}>Unit price</th>
       <th ${right}>Discount</th><th ${right}>VAT</th><th ${right}>Total</th>
     </tr></thead>
     <tbody>${rows}</tbody>
   </table>
-  ${coupon}
-  <p>Net ${money(order.netMinor)} · Discount ${money(order.discountMinor)} · VAT (${vatPercent(order)}) ${money(order.vatMinor)}</p>
+  <p>Net ${money(order.netMinor)} · Discount ${money(order.discountMinor)} · VAT (${vatPercent(order)}) ${money(order.vatMinor)}</p>`;
+}
+
+export function renderConfirmationEmail(order: ConfirmationOrder): { subject: string; html: string } {
+  const money = (minor: number) => formatMoney(minor, order.currency, order.deliveryCountry);
+
+  const html = `<!doctype html>
+<html><body style="font-family:Arial,sans-serif;color:#222;max-width:640px">
+  <h2>Thank you for your order</h2>
+  <p>Hi ${escapeHtml(order.customer.name)},</p>
+  <p>Your payment for order <strong>#${order.number}</strong> was received on ${formatDate(order.paidAt ?? order.createdAt, order.deliveryCountry)}.</p>
+  ${renderOrderLinesHtml(order)}
+  ${couponHtml(order)}
   <p style="font-size:18px">Total paid: <strong>${money(order.totalMinor)}</strong></p>
   <p>The invoice is attached.</p>
   <p style="color:#777;font-size:12px">${DEMO_SELLER.name} – demo shop for a technical assessment.</p>

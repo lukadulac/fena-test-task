@@ -47,6 +47,7 @@ enum PaymentAttemptStatus {
 enum OutboxEventType {
   ORDER_PAID
   REFUND_REQUESTED
+  ORDER_REFUNDED
 }
 
 enum NotificationStatus {

@@ -20,6 +20,8 @@ const envSchema = z.object({
   QUEUE_PREFIX: z.string().min(1).default("fena"),
   WORKER_DASHBOARD_PORT: z.coerce.number().int().positive().default(3001),
   EMAIL_RETRY_BASE_DELAY_MS: z.coerce.number().int().positive().default(5_000),
+  REFUND_FAILURE_RATE: z.coerce.number().min(0).max(1).default(0),
+  REFUND_RETRY_BASE_DELAY_MS: z.coerce.number().int().positive().default(5_000),
 });
 
 export type Config = z.infer<typeof envSchema>;
