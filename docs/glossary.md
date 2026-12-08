@@ -9,7 +9,7 @@ Terms used the same way in code, API, UI, emails and docs.
 | **Catalog** | All products with their price in the customer's currency **including VAT** and their availability. |
 | **Availability** | Whether a product can be added to the cart: `IN_STOCK`, `BACKORDER`, `OUT_OF_STOCK` or `NOT_AVAILABLE_IN_REGION`. |
 | **Backorder** | Ordering a product that has no stock but is sellable when out of stock (`allowSellingWhenOutOfStock`). Stock goes below zero; `-2` = 2 units owed. |
-| **Cart** | The products and quantities the customer is collecting. Lives only in the browser; creates nothing on the server. |
+| **Cart** | The products and quantities the customer is collecting. Lives only in the browser; creates nothing on the server. Each customer email has its own cart in localStorage, so switching customer never mixes carts. Holds only product ids and quantities – never prices. |
 | **Quote** (order review) | The server's price calculation for a cart: lines, discount, VAT, totals. Read-only – reserves nothing. |
 | **Order** | Created by "Place order". Holds a snapshot, reserved stock and coupon, and a payment deadline. |
 | **Order number** | Human-readable number shown in the UI and emails (`#12`). The `id` (UUID) is used in URLs and the API. |
@@ -24,8 +24,12 @@ Terms used the same way in code, API, UI, emails and docs.
 | **Provider reference** | The provider's id for a successful charge (`fake_…`), stored on the attempt; a refund would use it. |
 | **Payment status** | Money side of the order: `PENDING` → `PAID` / `EXPIRED`; `PAID` → `REFUND_PENDING` → `REFUNDED`. |
 | **Order status** | Fulfilment side of the order: `AWAITING_PAYMENT` → `CONFIRMED` → `REFUNDED`, or `AWAITING_PAYMENT` → `CANCELLED`. |
+| **Demo customers** | Reviewer convenience on the "Who's shopping?" screen: the 6 seed customers hard-coded in the frontend, one click fills the email. A real shop would never list customers; typing an email still works and an unknown one is still rejected. |
+| **Time left** (countdown) | Display of the payment window: `expiresAt − serverTime` taken when a response arrives, then counted down locally. Independent of the device clock. Turns amber under 2:00 and red under 0:30. Display only. |
+| **Status label** | The one badge the UI shows for an order, derived from the payment status: Awaiting payment, Paid, Expired – not paid, Refund in progress, Refunded. The details page also shows both raw statuses. |
+| **Line problem** | A quote/place-order error tied to one cart line (`INSUFFICIENT_STOCK`, `PRODUCT_NOT_AVAILABLE_IN_REGION`); the API returns `details.productId` so the UI shows it under that line. |
 | **Action** | Something the customer can do to an order right now, computed by the server: `PAY`, `REQUEST_REFUND`. The UI shows only the buttons the server returns. |
-| **Order again** | Frontend-only: copies an order's lines back into the cart. Not a server action – a new quote checks everything again. |
+| **Order again** | Frontend-only: **replaces** the cart with an order's lines (no coupon) and opens the cart. Offered on every order that is not awaiting payment. Not a server action – a new quote checks everything again. |
 | **Expiry routine / sweep** | `expireOverdueOrders()`: marks unpaid orders past `expiresAt` as `EXPIRED` / `CANCELLED`, returns their stock and coupon and counts them as abandoned – one short transaction per order. The worker runs it every ~15 s (the sweep). |
 | **Outbox event** | A row written in the same transaction as a status change ("order X was paid"); the worker turns it into a queue job, so side effects are never lost. |
 | **Notification** | Delivery state of an email (e.g. the order confirmation), so retries never send it twice. Created together with the payment. |
