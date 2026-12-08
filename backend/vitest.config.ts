@@ -23,6 +23,8 @@ export default defineConfig({
       QUEUE_PREFIX: "fena-test",
       EMAIL_RETRY_BASE_DELAY_MS: "20",
       EMAIL_FAILURE_RATE: "0",
+      REFUND_FAILURE_RATE: "0",
+      REFUND_RETRY_BASE_DELAY_MS: "20",
     },
     globalSetup: ["tests/global-setup.ts"],
     fileParallelism: false,

@@ -76,17 +76,17 @@ describe("relayOutboxEvents", () => {
 
   it("does not let an event it cannot publish block the events behind it", async () => {
     const stuckOrderId = await placeAndPay("prd_003");
-    await prisma.outboxEvent.create({
-      data: { type: "REFUND_REQUESTED", orderId: stuckOrderId, createdAt: new Date(Date.now() - 60_000) },
-    });
     const paidOrderId = await placeAndPay("prd_002");
-    await prisma.outboxEvent.updateMany({ where: { orderId: stuckOrderId, type: "ORDER_PAID" }, data: { publishedAt: new Date() } });
     vi.spyOn(console, "error").mockImplementation(() => {});
 
-    expect(await relay()).toBe(1);
+    const published = await relayOutboxEvents(async (event) => {
+      if (event.orderId === stuckOrderId) throw new Error("Simulated publish failure");
+      await publishOutboxEvent(queues, event);
+    });
 
-    const events = await prisma.outboxEvent.findMany({ select: { type: true, orderId: true, publishedAt: true } });
-    expect(events.find((event) => event.type === "REFUND_REQUESTED")?.publishedAt).toBeNull();
+    expect(published).toBe(1);
+    const events = await prisma.outboxEvent.findMany({ select: { orderId: true, publishedAt: true } });
+    expect(events.find((event) => event.orderId === stuckOrderId)?.publishedAt).toBeNull();
     expect(events.find((event) => event.orderId === paidOrderId)?.publishedAt).toBeInstanceOf(Date);
   });
 });

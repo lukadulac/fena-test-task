@@ -37,6 +37,10 @@ Terms used the same way in code, API, UI, emails and docs.
 | **Temporary / permanent email failure** | Temporary (timeout, connection, SMTP `4xx`, simulated outage) is retried with backoff; permanent (SMTP `5xx`, e.g. mailbox does not exist) fails the notification at once. |
 | **Re-drive** | Support command (`pnpm redrive:emails`) that queues `FAILED` confirmations, and `PENDING` ones stuck for over 15 minutes, again after the cause was fixed. |
 | **At-least-once delivery** | An email is never lost, but a crash right after sending can cause one duplicate. Chosen over at-most-once, which could lose emails. |
+| **Refund request** | "Request refund" on a paid order: `PAID → REFUND_PENDING` plus a `REFUND_REQUESTED` outbox event in one transaction. The API answers `202`; the money is returned later by the worker. Always the full amount. |
+| **Refund job** | Worker job (`refunds` queue) that refunds the full amount through the payment provider and marks the order `REFUNDED`, returns stock and decrements `completedOrdersCount`. Idempotent: an order no longer `REFUND_PENDING` is skipped. |
+| **Refund reference** | The provider's id for a refund (`fake_refund_…`), stored on the order. |
+| **Refund confirmation email** | HTML email ("Refund for order #12") sent after the refund is done, through the same email pipeline as the confirmation. No PDF. Status shown as `refundEmail` in the order details. |
 | **Bull Board** | Local dashboard of queues and jobs (`http://localhost:3001/queues`), served by the worker, not by the public API. |
 | **Minor units** | Integer money in pence / cents. `103522` = €1,035.22. All amounts are stored and calculated this way. |
 | **Basis points (bps)** | VAT rate as an integer: `2000` = 20%, `2300` = 23%. |

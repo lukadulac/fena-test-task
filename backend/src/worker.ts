@@ -4,10 +4,11 @@ import { startDashboard } from "./jobs/dashboard";
 import { startEmailWorker } from "./jobs/email.worker";
 import { startMaintenanceWorker } from "./jobs/maintenance.worker";
 import { createQueues, registerSchedulers } from "./jobs/queues";
+import { startRefundWorker } from "./jobs/refund.worker";
 
 const queues = createQueues();
 await registerSchedulers(queues);
-const workers = [startMaintenanceWorker(queues), startEmailWorker()];
+const workers = [startMaintenanceWorker(queues), startEmailWorker(), startRefundWorker()];
 
 const dashboard = startDashboard(queues, config.WORKER_DASHBOARD_PORT);
 
