@@ -159,6 +159,7 @@ Rules that were unclear in the brief and how we decided them.
 
 **Customer and catalog**
 - The customer identifies by email before browsing (no login, no password). An unknown email is rejected. "My orders" shows the orders of that email. Emails are compared case-insensitively.
+- The email is remembered in the browser (localStorage) until the customer clicks "Not you? Change". The "Who's shopping?" screen lists the six seed customers ("Demo customers") so a reviewer can try every scenario with one click. This is a demo convenience only: a real shop would never list its customers.
 - Prices depend on the customer: order currency = `customer.orderCurrency`, VAT rate = `customer.deliveryCountry`. A GB customer may pay in EUR and an IE customer in GBP.
 - The catalog shows prices **including VAT** in the customer's currency. A product without a price in that currency is shown as "Not available in your region" and cannot be ordered (the API rejects it too).
 - An out-of-stock product can be ordered only if `allowSellingWhenOutOfStock` is true. The catalog shows it as `BACKORDER` ("Ships when back in stock") so the customer knows delivery takes longer.
