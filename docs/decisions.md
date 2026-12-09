@@ -2,6 +2,22 @@
 
 Every decision with its reason and its trade-off. The ten that shape the system are summarised in the [README](../README.md#key-technical-decisions).
 
+## Technology choices
+
+| Choice | Why |
+|---|---|
+| **PostgreSQL** | Transactions, row locks, `SKIP LOCKED` and conditional updates are the core of correctness here; orders, items and coupons are relational data |
+| **Prisma 7** | Typed queries and plain, reviewable SQL migrations; raw SQL (`FOR UPDATE`) where locking needs it |
+| **Express 5 + Zod** | Minimal and familiar; Express 5 forwards async errors; Zod validates requests and environment, and the same schemas are shared with the frontend |
+| **Redis + BullMQ** | Retries with backoff, schedules that run once across many workers, failed-job retention and a dashboard, without building them ourselves |
+| **React 19 + Vite + TanStack Query** | Query covers caching, refetch on focus, polling (refund progress) and request states; the UI stays thin because the server owns the rules |
+| **Tailwind CSS v4** | Mobile-first utilities with one breakpoint; no UI kit (one small library for toasts) |
+| **Vitest + Supertest + Playwright** | One test runner for backend and frontend, HTTP tests against a real database, one real-browser flow |
+| **Mailpit** | A local SMTP server with a web UI, so the real email path runs without sending anything |
+| **pnpm monorepo** with a `shared` package | One API contract for backend and frontend, so they cannot drift apart |
+
+## Decisions
+
 | Decision | Why | Trade-off |
 |---|---|---|
 | **PostgreSQL is the single source of truth** (orders, stock, coupons, payment attempts, outbox, notification status) | Transactions and conditional updates give correctness under concurrency; state survives restarts | Redis/queues hold no business state, so the DB has to be reachable for anything to happen |
