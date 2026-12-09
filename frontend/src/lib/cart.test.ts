@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   addItem,
+  applyCoupon,
   EMPTY_CART,
   emptyCart,
   lineCount,
   quantityLimit,
+  removeCoupon,
   removeItem,
   setQuantity,
   toQuoteRequest,
@@ -58,6 +60,25 @@ describe("cart", () => {
 
   it("clear empties items and coupon", () => {
     expect(emptyCart()).toEqual({ items: [], couponCode: null });
+  });
+});
+
+describe("cart coupon", () => {
+  it("applying a coupon stores the normalised code", () => {
+    expect(applyCoupon(EMPTY_CART, "  home15 ").couponCode).toBe("HOME15");
+  });
+
+  it("applying a second coupon replaces the first – one coupon per order", () => {
+    expect(applyCoupon(applyCoupon(EMPTY_CART, "HOME15"), "WELCOME10").couponCode).toBe("WELCOME10");
+  });
+
+  it("removing the coupon keeps the items", () => {
+    const cart = applyCoupon(addItem(EMPTY_CART, "prd_001", 1, 100), "HOME15");
+    expect(removeCoupon(cart)).toEqual({ items: [{ productId: "prd_001", quantity: 1 }], couponCode: null });
+  });
+
+  it("a blank code applies nothing", () => {
+    expect(applyCoupon(EMPTY_CART, "   ").couponCode).toBeNull();
   });
 });
 

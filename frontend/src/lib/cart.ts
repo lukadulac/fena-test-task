@@ -47,6 +47,19 @@ export function removeItem(cart: Cart, productId: string): Cart {
   return { ...cart, items: cart.items.filter((item) => item.productId !== productId) };
 }
 
+export function normalizeCouponCode(code: string): string {
+  return code.trim().toUpperCase();
+}
+
+export function applyCoupon(cart: Cart, code: string): Cart {
+  const couponCode = normalizeCouponCode(code);
+  return { ...cart, couponCode: couponCode === "" ? null : couponCode };
+}
+
+export function removeCoupon(cart: Cart): Cart {
+  return { ...cart, couponCode: null };
+}
+
 export function emptyCart(): Cart {
   return EMPTY_CART;
 }

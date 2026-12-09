@@ -179,6 +179,7 @@ Rules that were unclear in the brief and how we decided them.
 - At most **one coupon per order**, looked up in the customer's own coupons. Codes are matched case-insensitively, ignoring surrounding spaces (`home15 ` = `HOME15`).
 - An expired coupon is rejected.
 - A category coupon discounts only lines of that category. If no line matches, it is rejected with a clear message. A coupon with no category applies to all lines.
+- In the order review the customer types a code or picks one of their usable coupons. A refused coupon (expired, not found, already in an order awaiting payment, wrong category – also when a cart change removes the last matching line) shows the server's message under the coupon field and is taken off the cart, so the review continues without a discount. The applied coupon is kept with the cart in the browser.
 - Coupons are **single-use**: reserved when the order is created (cannot be used in two active orders), released if the order expires, consumed when paid, and **not returned after a refund**.
 
 **Cart and order review**
