@@ -1,1 +1,41 @@
 @import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --color-accent: var(--color-indigo-700);
+  --color-accent-hover: var(--color-indigo-800);
+  --color-accent-tint: var(--color-indigo-50);
+  --color-accent-border: var(--color-indigo-200);
+  --color-focus: var(--color-indigo-300);
+  --color-danger: var(--color-red-700);
+  --color-danger-hover: var(--color-red-800);
+}
+
+:root {
+  --toastify-color-dark: #0f172a;
+  --toastify-font-family: var(--font-sans);
+  --toastify-toast-bd-radius: 12px;
+  --toastify-toast-top: 80px;
+  --toastify-toast-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
+  --toastify-icon-color-success: #86efac;
+  --toastify-icon-color-error: #fca5a5;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    @apply bg-slate-50 text-slate-900;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  a {
+    @apply text-accent hover:text-accent-hover;
+  }
+}

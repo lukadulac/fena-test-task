@@ -12,6 +12,7 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
+    "test:e2e": "pnpm --filter @fena/e2e test:e2e",
     "infra:up": "docker compose up -d --build",
     "infra:down": "docker compose down",
     "db:migrate": "pnpm --filter @fena/database db:migrate",

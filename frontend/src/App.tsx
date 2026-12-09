@@ -1,23 +1,26 @@
-import { Link, Route, Routes } from "react-router";
-import { HomePage } from "./pages/HomePage";
+import { Navigate, Route, Routes } from "react-router";
+import { RequireCustomer, ShopLayout } from "./components/Layout";
+import { CartPage } from "./pages/CartPage";
+import { OrderDetailsPage } from "./pages/OrderDetailsPage";
+import { OrdersPage } from "./pages/OrdersPage";
+import { PayPage } from "./pages/PayPage";
+import { ProductsPage } from "./pages/ProductsPage";
+import { ShopAsPage } from "./pages/ShopAsPage";
 
 export function App() {
   return (
-    <div className="min-h-screen bg-gray-50 text-gray-900">
-      <header className="border-b bg-white">
-        <nav className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
-          <Link to="/" className="font-semibold">
-            Fena Shop
-          </Link>
-        </nav>
-      </header>
-
-      <main className="mx-auto max-w-5xl px-4 py-6">
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="*" element={<p>Page not found.</p>} />
-        </Routes>
-      </main>
-    </div>
+    <Routes>
+      <Route path="/" element={<ShopAsPage />} />
+      <Route element={<RequireCustomer />}>
+        <Route element={<ShopLayout />}>
+          <Route path="/products" element={<ProductsPage />} />
+          <Route path="/cart" element={<CartPage />} />
+          <Route path="/orders" element={<OrdersPage />} />
+          <Route path="/orders/:id" element={<OrderDetailsPage />} />
+          <Route path="/orders/:id/pay" element={<PayPage />} />
+        </Route>
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 }

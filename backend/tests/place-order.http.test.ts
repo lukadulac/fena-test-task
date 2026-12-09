@@ -145,6 +145,16 @@ describe("POST /api/orders – rejected orders reserve nothing", () => {
     expect(await snapshotMutableState()).toEqual(before);
   });
 
+  it.each([
+    ["out of stock (Mechanical Keyboard)", OLIVER, "prd_007", "INSUFFICIENT_STOCK"],
+    ["not sold in the customer's currency (Walnut Bookshelf for EUR)", AOIFE, "prd_005", "PRODUCT_NOT_AVAILABLE_IN_REGION"],
+  ])("names the product of a line problem so the cart can show it under that line: %s", async (_case, email, productId, code) => {
+    const res = await placeOrder(email, { items: items(["prd_002", 1], [productId, 1]) });
+
+    expect(res.status).toBe(422);
+    expect(res.body.error).toMatchObject({ code, details: { productId } });
+  });
+
   it("rejects a coupon already held by another order awaiting payment", async () => {
     await reserveCouponWithPendingOrder("cus_001", "WELCOME10");
     const before = await snapshotMutableState();

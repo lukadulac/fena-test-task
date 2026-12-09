@@ -13,14 +13,19 @@ export class ProductNotFoundError extends AppError {
 }
 
 export class ProductNotAvailableInRegionError extends AppError {
-  constructor(productName: string) {
-    super(422, "PRODUCT_NOT_AVAILABLE_IN_REGION", `${productName} is not available in your region`);
+  constructor(productId: string, productName: string) {
+    super(422, "PRODUCT_NOT_AVAILABLE_IN_REGION", `${productName} is not available in your region`, { productId });
   }
 }
 
 export class InsufficientStockError extends AppError {
-  constructor(productName: string, available: number) {
-    super(422, "INSUFFICIENT_STOCK", `Not enough stock for ${productName} (available: ${Math.max(available, 0)})`);
+  constructor(productId: string, productName: string, available: number) {
+    super(
+      422,
+      "INSUFFICIENT_STOCK",
+      `Not enough stock for ${productName} (available: ${Math.max(available, 0)})`,
+      { productId },
+    );
   }
 }
 

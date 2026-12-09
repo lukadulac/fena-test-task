@@ -86,6 +86,7 @@ describe("concurrent orders – conflict detected inside the transaction", () =>
 
     expect(res.status).toBe(422);
     expect(res.body.error.code).toBe("INSUFFICIENT_STOCK");
+    expect(res.body.error.details).toEqual({ productId: "prd_004" });
     expect(await stockOf("prd_002")).toBe(25);
     expect(await prisma.order.count()).toBe(0);
   });

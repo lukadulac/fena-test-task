@@ -1,14 +1,20 @@
-import { defineConfig } from "vite";
+import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+
+const apiProxyTarget = process.env.API_PROXY_TARGET ?? "http://localhost:3000";
+const webPort = Number(process.env.WEB_PORT ?? 5173);
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
-    port: 5173,
-    // The browser only talks to the Vite dev server; /api is forwarded to the API.
+    port: webPort,
     proxy: {
-      "/api": "http://localhost:3000",
+      "/api": apiProxyTarget,
     },
+  },
+  test: {
+    include: ["src/**/*.test.ts"],
+    environment: "node",
   },
 });

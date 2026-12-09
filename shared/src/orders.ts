@@ -31,6 +31,7 @@ export const quoteRequestSchema = z.strictObject({
 });
 
 export type QuoteRequest = z.infer<typeof quoteRequestSchema>;
+export type QuoteRequestInput = z.input<typeof quoteRequestSchema>;
 
 export interface MoneyAmounts {
   netMinor: number;
@@ -120,6 +121,7 @@ export interface OrderSummary {
 }
 
 export interface OrdersListResponse {
+  serverTime: string;
   orders: OrderSummary[];
 }
 

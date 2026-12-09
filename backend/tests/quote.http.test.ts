@@ -134,6 +134,7 @@ describe("POST /api/orders/quote – products", () => {
     expect(res.status).toBe(422);
     expect(res.body.error.code).toBe("PRODUCT_NOT_AVAILABLE_IN_REGION");
     expect(res.body.error.message).toContain("Walnut Bookshelf");
+    expect(res.body.error.details).toEqual({ productId: "prd_005" });
   });
 
   it("rejects an out-of-stock product that is not sellable (Mechanical Keyboard)", async () => {
@@ -141,6 +142,7 @@ describe("POST /api/orders/quote – products", () => {
 
     expect(res.status).toBe(422);
     expect(res.body.error.code).toBe("INSUFFICIENT_STOCK");
+    expect(res.body.error.details).toEqual({ productId: "prd_007" });
   });
 
   it("rejects a quantity above stock (2 × Monitor with 1 in stock)", async () => {
@@ -148,6 +150,7 @@ describe("POST /api/orders/quote – products", () => {
 
     expect(res.status).toBe(422);
     expect(res.body.error.code).toBe("INSUFFICIENT_STOCK");
+    expect(res.body.error.details).toEqual({ productId: "prd_004" });
   });
 });
 

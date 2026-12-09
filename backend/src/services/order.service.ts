@@ -40,7 +40,7 @@ export async function placeOrder(customer: Customer, request: CreateOrderRequest
       });
       if (reserved.count === 0) {
         const product = await tx.product.findUniqueOrThrow({ where: { id: line.productId } });
-        throw new InsufficientStockError(line.name, product.inStock);
+        throw new InsufficientStockError(line.productId, line.name, product.inStock);
       }
     }
 
@@ -110,6 +110,7 @@ export async function listOrders(customer: Customer): Promise<OrdersListResponse
   const now = new Date();
 
   return {
+    serverTime: now.toISOString(),
     orders: orders.map((order) => ({
       id: order.id,
       number: order.number,
