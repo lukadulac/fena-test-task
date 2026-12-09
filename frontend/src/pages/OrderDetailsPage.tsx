@@ -1,15 +1,20 @@
+import { useState } from "react";
 import { Link, useParams } from "react-router";
 import type { OrderDetails } from "@fena/shared";
-import { useOrder } from "../api/orders";
+import { useOrder, useRequestRefund } from "../api/orders";
 import { Badge } from "../components/Badge";
-import { Button, buttonClasses } from "../components/Button";
+import { Button, buttonClasses, Spinner } from "../components/Button";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { AlertCircleIcon, RefundIcon } from "../components/Icons";
 import { OrderNotFound } from "../components/OrderNotFound";
 import { PriceSummary } from "../components/PriceSummary";
 import { ProductThumb } from "../components/ProductTile";
-import { ErrorState, Skeleton } from "../components/States";
+import { BUSY_MESSAGE, ErrorState, Skeleton } from "../components/States";
 import { Timeline } from "../components/Timeline";
-import { isApiError } from "../lib/api";
-import { formatCountry, formatCouponScope, formatDateTime, formatMoney, formatVatRate } from "../lib/format";
+import { useToast } from "../components/Toast";
+import { isApiError, isTryAgain } from "../lib/api";
+import { formatCountry, formatCouponScope, formatDate, formatDateTime, formatMoney, formatVatRate } from "../lib/format";
+import { isRefundTakingLong } from "../lib/refund-progress";
 import { orderStatusText, paymentStatusBadge, paymentStatusText } from "../lib/status";
 import { formatCountdown } from "../lib/time-left";
 import { buildTimeline } from "../lib/timeline";
@@ -22,6 +27,10 @@ export function OrderDetailsPage() {
   const { id = "" } = useParams();
   const order = useOrder(id);
   const orderAgain = useOrderAgain();
+  const refund = useRequestRefund(id);
+  const toast = useToast();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [refundError, setRefundError] = useState<string | null>(null);
   const data = order.data;
   const canPay = data?.actions.includes("PAY") ?? false;
   const seconds = useTimeLeft(
@@ -36,6 +45,32 @@ export function OrderDetailsPage() {
   const badge = paymentStatusBadge(current.paymentStatus);
   const showPay = canPay && seconds !== null && seconds > 0;
   const showOrderAgain = current.paymentStatus !== "PENDING";
+  const showRefund = current.actions.includes("REQUEST_REFUND");
+  const total = formatMoney(current.totals.totalMinor, current.currency);
+
+  function openRefund() {
+    setRefundError(null);
+    setConfirmOpen(true);
+  }
+
+  function confirmRefund() {
+    refund.mutate(undefined, {
+      onSuccess: () => {
+        setConfirmOpen(false);
+        toast({ message: "Refund requested" });
+      },
+      onError: (error) => {
+        setConfirmOpen(false);
+        setRefundError(
+          isApiError(error, "ORDER_NOT_REFUNDABLE")
+            ? `Order #${current.number} cannot be refunded.`
+            : isTryAgain(error)
+              ? BUSY_MESSAGE
+              : error.message,
+        );
+      },
+    });
+  }
 
   return (
     <div className="flex flex-col gap-4 lg:gap-6">
@@ -56,7 +91,7 @@ export function OrderDetailsPage() {
             <strong className="text-slate-700">{orderStatusText(current.orderStatus)}</strong>
           </p>
         </div>
-        {(showPay || showOrderAgain) && (
+        {(showPay || showOrderAgain || showRefund) && (
           <div className="flex flex-col gap-2.5 lg:flex-row">
             {showPay && (
               <Link to={`/orders/${current.id}/pay`} className={buttonClasses("primary", "", "lg")}>
@@ -68,9 +103,54 @@ export function OrderDetailsPage() {
                 Order again
               </Button>
             )}
+            {showRefund && (
+              <Button variant="dangerOutline" size="lg" onClick={openRefund}>
+                Request refund
+              </Button>
+            )}
           </div>
         )}
       </div>
+
+      {refundError && (
+        <div role="alert" className="flex gap-3 rounded-xl border border-red-200 bg-red-50 p-4">
+          <AlertCircleIcon size={20} className="mt-px shrink-0 text-danger" />
+          <p className="m-0 text-[15px] leading-normal text-red-900">
+            <strong>{refundError}</strong> Nothing was changed.
+          </p>
+        </div>
+      )}
+
+      {current.paymentStatus === "REFUND_PENDING" && (
+        <div role="status" className="flex gap-3 rounded-xl border border-blue-200 bg-blue-50 p-3.5 text-blue-900 lg:p-4">
+          <Spinner className="mt-1" />
+          <p className="m-0 text-[15px] leading-normal">
+            {isRefundTakingLong(current.refundRequestedAt, current.serverTime)
+              ? "This is taking longer than usual. You can leave this page – we'll email you when it's done."
+              : "Your refund is being processed. This usually takes a few seconds."}
+          </p>
+        </div>
+      )}
+
+      {current.paymentStatus === "REFUNDED" && current.refundedAt && (
+        <p role="status" className="m-0 flex items-center gap-3 rounded-xl border border-purple-200 bg-purple-50 px-3.5 py-3 text-[15px] text-purple-900">
+          <RefundIcon size={18} className="shrink-0" />
+          Refunded on {formatDate(current.refundedAt)} · {total} returned
+        </p>
+      )}
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title={`Refund ${total} for order #${current.number}?`}
+        confirmLabel="Request refund"
+        busy={refund.isPending}
+        busyLabel="Requesting refund…"
+        onConfirm={confirmRefund}
+        onClose={() => setConfirmOpen(false)}
+      >
+        <p className="m-0">The full amount will be returned.</p>
+        {current.coupon && <p className="m-0">Coupon {current.coupon.code} will not be returned.</p>}
+      </ConfirmDialog>
 
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
         <div className="flex min-w-0 flex-col gap-4 lg:flex-[999_1_560px]">
