@@ -10,7 +10,7 @@ The Orders module for an existing e-commerce project: order creation with coupon
 
 ## Contents
 
-[Quick start](#quick-start) · [Demo walkthrough](#demo-walkthrough) · [Requirements coverage](#requirements-coverage) · [Architecture](#architecture) · [Key technical decisions](#key-technical-decisions) · [Business assumptions](#business-assumptions) · [Testing](#testing) · [Limitations](#limitations) · [Production readiness](#production-readiness) · [AI-assisted development](#ai-assisted-development) · [Reference](#reference)
+[Quick start](#quick-start) · [Demo walkthrough](#demo-walkthrough) · [Requirements coverage](#requirements-coverage) · [Architecture](#architecture) · [Technology choices](#technology-choices) · [Key technical decisions](#key-technical-decisions) · [Business assumptions](#business-assumptions) · [Testing](#testing) · [Limitations](#limitations) · [Production readiness](#production-readiness) · [AI-assisted development](#ai-assisted-development) · [Reference](#reference)
 
 More detail in [`docs/`](docs/): [architecture](docs/architecture.md) · [all technical decisions](docs/decisions.md) · [all business assumptions](docs/business-assumptions.md) · [testing](docs/testing.md) · [limitations and production](docs/limitations-and-production.md) · [feature specs](docs/specs/) · [glossary](docs/glossary.md)
 
@@ -64,6 +64,20 @@ Also worth trying: the **last Monitor** from two browser windows (Oliver and Har
 - **Simulated locally:** the payment provider (a fake behind an interface) and the email provider (Mailpit). **Production only:** load balancer, CDN, managed PostgreSQL and Redis, real providers with webhooks, observability.
 
 What runs where, the five main flows, several instances, restarts and failures: **[docs/architecture.md](docs/architecture.md)**.
+
+## Technology choices
+
+| Choice | Why |
+|---|---|
+| **PostgreSQL** | Transactions, row locks, `SKIP LOCKED` and conditional updates are the core of correctness here; orders, items and coupons are relational data |
+| **Prisma 7** | Typed queries and plain, reviewable SQL migrations; raw SQL (`FOR UPDATE`) where locking needs it |
+| **Express 5 + Zod** | Minimal and familiar; Express 5 forwards async errors; Zod validates requests and environment, and the same schemas are shared with the frontend |
+| **Redis + BullMQ** | Retries with backoff, schedules that run once across many workers, failed-job retention and a dashboard, without building them ourselves |
+| **React 19 + Vite + TanStack Query** | Query covers caching, refetch on focus, polling (refund progress) and request states; the UI stays thin because the server owns the rules |
+| **Tailwind CSS v4** | Mobile-first utilities with one breakpoint; no UI kit (one small library for toasts) |
+| **Vitest + Supertest + Playwright** | One test runner for backend and frontend, HTTP tests against a real database, one real-browser flow |
+| **Mailpit** | A local SMTP server with a web UI, so the real email path runs without sending anything |
+| **pnpm monorepo** with a `shared` package | One API contract for backend and frontend, so they cannot drift apart |
 
 ## Key technical decisions
 
@@ -162,14 +176,17 @@ Built with **Claude Code** as a pair programmer; I made the business and design 
 4. **Verification after every ticket:** typecheck, tests, build, and a click-through in a real browser against a separate API on the test database.
 5. **AI code review** after each backend phase (order creation, payments, worker, refunds – 4 reviews, findings fixed or documented), then **mutation checks**.
 
+**Example interactions** (prompts quoted in short form)
+
+1. **Analysing requirements – the AI asks, I decide.** While grilling the refund spec, the AI asked whether a coupon used on a refunded order should be returned to the customer or stay used. *I decided: it stays used – otherwise a refund would hand out a new discount.* It became user story 11 in [`docs/specs/refunds.md`](docs/specs/refunds.md) and a business assumption, and the refund test checks that the coupon is still used up.
+2. **Researching a solution.** *Prompt (summarised):* "The confirmation email must never delay the payment and must not be lost if Redis is down. What are the options?" The AI compared three approaches: publishing to the queue from the API (the email is lost if Redis fails right after the commit), PostgreSQL `LISTEN/NOTIFY` (lost when no worker is listening), and a **transactional outbox** with a polling relay. We chose the outbox and accepted up to 2 s of delay (see [decisions](docs/decisions.md)).
+3. **Implementing from a brief.** The UI was designed before any code, from a written design brief. A line from it: *"Neutral palette with one accent colour; status colours must also carry a text label (never colour alone)."* The canvas that came out of it was the source for the frontend spec and its 11 tickets.
+4. **Reviewing and validating.** *Prompt:* "How did you write these tests – based on the existing code so they pass, or to really test a feature?" *AI:* the frontend tests were written alongside the code with expected values taken from the spec, but nobody had checked that they fail when the code is wrong. It proposed a mutation check: 25 deliberate bugs, 24 caught at first, and the surviving case revealed a weak test, which was then strengthened.
+5. **Identifying and correcting issues.** *Prompt:* "Check tickets 01–07 against their acceptance criteria before you continue." The AI found three criteria it had marked as done that were not met, and fixed them. Later: *"No emails arrive in Mailpit."* Instead of changing code, the AI queried the outbox table (4 unpublished events), found the worker was not running, and starting it delivered all four.
+
 **Guardrails** – [`CLAUDE.md`](CLAUDE.md) holds the definition of done (typecheck and tests pass, real output only, a test for new business behaviour, assumptions recorded, the change explained), the conventions, and rules added after mistakes.
 
-**Where I corrected or steered the AI**
-
-- **Business rules stayed mine.** The AI proposed options; I chose – e.g. no backorder limit, the coupon stays used after a refund, a failed payment keeps the order open.
-- **Over-claimed work.** Asked to re-check its tickets, the AI found three acceptance criteria it had marked as done but had not met (a test count that had not grown, a payment history not shown after success, an unverified page) – all fixed.
-- **Tests that pass vs. tests that test.** I asked whether the tests were written to pass the code; the honest answer (written alongside it, expectations from the spec) led to the frontend mutation check, which exposed one weak test.
-- **Debugging instead of patching.** "No emails in Mailpit" – the AI inspected the outbox (4 unpublished events) and showed the worker was not running; starting it delivered all four – no code change needed.
+**Ownership:** business rules stayed mine – the AI proposed options and I chose (e.g. no backorder limit, the coupon stays used after a refund, a failed payment keeps the order open).
 
 **What I would not delegate:** business rules, trade-offs, and judging whether a test proves the requirement. The AI was fastest at turning an agreed spec into code, tests and docs, and at finding inconsistencies when asked to check its own work.
 
