@@ -165,7 +165,7 @@ Rules that were unclear in the brief and how we decided them.
 - The catalog shows prices **including VAT** in the customer's currency. A product without a price in that currency is shown as "Not available in your region" and cannot be ordered (the API rejects it too).
 - An out-of-stock product can be ordered only if `allowSellingWhenOutOfStock` is true. The catalog shows it as `BACKORDER` ("Ships when back in stock") so the customer knows delivery takes longer.
 - The catalog shows "Only N left" for 1–5 units; above that the exact stock is not revealed. Products that can be backordered never show it, because they cannot run out.
-- The catalog shows the unit price including VAT. Checkout totals are authoritative: VAT is rounded per line, so 3 × Gift Card Sleeve costs £11.99 while 3 × the catalog price (£4.00) would be £12.00.
+- The catalog shows the unit price **including** VAT; the order review shows the unit price **excluding** VAT plus the breakdown per line (net, discount, VAT, line total). Checkout totals are authoritative: VAT is rounded per line, so 3 × Gift Card Sleeve costs £11.99 while 3 × the catalog price (£4.00) would be £12.00. The server amount is what is charged.
 - The customer profile lists only usable coupons (not expired, not reserved), so the customer can pick one instead of typing it. Order counters are internal and not shown to the customer.
 - `allowSellingWhenOutOfStock = true` means **unlimited backorders**: stock may go below zero (`-2` = 2 units owed). The existing field is a plain boolean with no limit, and product management is out of scope. Expiry and refund add the reserved quantity back, so stock always balances.
 
@@ -183,6 +183,7 @@ Rules that were unclear in the brief and how we decided them.
 
 **Cart and order review**
 - The cart lives only in the browser (localStorage), **one cart per customer email**, and holds product ids, quantities and the coupon code, never prices. Switching customer shows that customer's own cart; adding to the cart creates nothing on the server.
+- The order review asks the server for a quote after every cart change (300 ms debounce); "Place order" stays disabled while prices update or the server reports a problem. A product that is no longer in the catalog is removed from the cart with a message.
 - In the catalog the quantity is limited to the stock left when only a few are left (1–5), otherwise to 100; adding more than that is refused with a message. The server checks stock again at review and at "Place order".
 - Products with `category: null` are shown as "General" (the design's "Accessories" is not a category in the data).
 - An order has 1–50 lines, each product at most once, quantity 1–100 per line (protection against absurd requests; duplicates must be merged by changing the quantity).

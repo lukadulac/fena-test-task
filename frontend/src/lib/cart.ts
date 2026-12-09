@@ -1,4 +1,4 @@
-import { MAX_QUANTITY_PER_LINE } from "@fena/shared";
+import { MAX_QUANTITY_PER_LINE, type QuoteRequestInput } from "@fena/shared";
 
 export interface CartItem {
   productId: string;
@@ -53,4 +53,16 @@ export function emptyCart(): Cart {
 
 export function lineCount(cart: Cart): number {
   return cart.items.length;
+}
+
+export function toQuoteRequest(cart: Cart): QuoteRequestInput | null {
+  if (cart.items.length === 0) return null;
+  return {
+    items: cart.items.map(({ productId, quantity }) => ({ productId, quantity })),
+    ...(cart.couponCode ? { couponCode: cart.couponCode } : {}),
+  };
+}
+
+export function unknownProductIds(cart: Cart, knownProductIds: ReadonlySet<string>): string[] {
+  return cart.items.filter((item) => !knownProductIds.has(item.productId)).map((item) => item.productId);
 }

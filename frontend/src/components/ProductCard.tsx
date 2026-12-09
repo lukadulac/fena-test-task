@@ -6,22 +6,8 @@ import { formatCategory, formatMoney } from "../lib/format";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { BagIcon, ElectronicsIcon, FurnitureIcon } from "./Icons";
+import { monogram, tileLook } from "./ProductTile";
 import { QuantityStepper } from "./QuantityStepper";
-
-const tileLooks: Record<ProductCategory | "none", string> = {
-  furniture: "bg-[#F3EEE6] text-[#6B4F2A]",
-  electronics: "bg-[#E8EEFB] text-[#2F3F8F]",
-  none: "bg-[#E9F3EC] text-[#2F5D3A]",
-};
-
-function monogram(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter((word) => /[a-z]/i.test(word))
-    .slice(0, 2)
-    .map((word) => word.replace(/[^a-z0-9]/gi, "").charAt(0).toUpperCase())
-    .join("");
-}
 
 function CategoryIcon({ category }: { category: ProductCategory | null }) {
   if (category === "furniture") return <FurnitureIcon size={32} strokeWidth={1.7} />;
@@ -49,7 +35,7 @@ export function ProductCard({ product, currency, onAdd }: ProductCardProps) {
   return (
     <li className="flex flex-col overflow-hidden rounded-[14px] border border-slate-200 bg-white">
       <div
-        className={`flex h-24 items-center justify-between px-5 lg:h-30 ${tileLooks[product.category ?? "none"]}`}
+        className={`flex h-24 items-center justify-between px-5 lg:h-30 ${tileLook(product.category)}`}
       >
         <span aria-hidden="true" className="text-[30px] font-bold tracking-wide lg:text-[34px]">
           {monogram(product.name)}

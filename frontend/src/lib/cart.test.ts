@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { addItem, EMPTY_CART, emptyCart, lineCount, quantityLimit, removeItem, setQuantity, type Cart } from "./cart";
+import {
+  addItem,
+  EMPTY_CART,
+  emptyCart,
+  lineCount,
+  quantityLimit,
+  removeItem,
+  setQuantity,
+  toQuoteRequest,
+  unknownProductIds,
+  type Cart,
+} from "./cart";
 import { cartStorageKey, loadCart, parseCart, saveCart } from "./cart-store";
 
 function memoryStorage() {
@@ -47,6 +58,28 @@ describe("cart", () => {
 
   it("clear empties items and coupon", () => {
     expect(emptyCart()).toEqual({ items: [], couponCode: null });
+  });
+});
+
+describe("cart → quote request", () => {
+  it("an empty cart is not sent for a quote", () => {
+    expect(toQuoteRequest(EMPTY_CART)).toBeNull();
+  });
+
+  it("sends items in cart order and the coupon only when one is applied", () => {
+    const cart = addItem(addItem(EMPTY_CART, "prd_001", 1, 100), "prd_003", 2, 100);
+    expect(toQuoteRequest(cart)).toEqual({
+      items: [
+        { productId: "prd_001", quantity: 1 },
+        { productId: "prd_003", quantity: 2 },
+      ],
+    });
+    expect(toQuoteRequest({ ...cart, couponCode: "HOME15" })?.couponCode).toBe("HOME15");
+  });
+
+  it("finds cart lines whose product is no longer in the catalog", () => {
+    const cart = addItem(addItem(EMPTY_CART, "prd_001", 1, 100), "prd_gone", 1, 100);
+    expect(unknownProductIds(cart, new Set(["prd_001", "prd_003"]))).toEqual(["prd_gone"]);
   });
 });
 
