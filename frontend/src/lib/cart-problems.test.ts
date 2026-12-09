@@ -14,6 +14,7 @@ describe("cart problems", () => {
 
   it("other errors, or a line error without a product id, belong to no line", () => {
     expect(lineProblemProductId(new ApiError(422, "COUPON_EXPIRED", "Expired"))).toBeNull();
+    expect(lineProblemProductId(new ApiError(404, "PRODUCT_NOT_FOUND", "Gone", { productId: "prd_999" }))).toBeNull();
     expect(lineProblemProductId(new ApiError(422, "INSUFFICIENT_STOCK", "Not enough stock"))).toBeNull();
     expect(lineProblemProductId(new Error("boom"))).toBeNull();
   });
