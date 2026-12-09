@@ -11,6 +11,16 @@
   --color-danger-hover: var(--color-red-800);
 }
 
+:root {
+  --toastify-color-dark: #0f172a;
+  --toastify-font-family: var(--font-sans);
+  --toastify-toast-bd-radius: 12px;
+  --toastify-toast-top: 80px;
+  --toastify-toast-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
+  --toastify-icon-color-success: #86efac;
+  --toastify-icon-color-error: #fca5a5;
+}
+
 @layer base {
   html {
     -webkit-font-smoothing: antialiased;

@@ -1,4 +1,4 @@
-import type { Currency } from "@fena/shared";
+import type { CouponInfo, Currency, ProductCategory } from "@fena/shared";
 
 const LOCALE = "en-GB";
 
@@ -35,4 +35,14 @@ export function formatTime(iso: string, timeZone?: string): string {
   return new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit", hour12: false, timeZone }).format(
     new Date(iso),
   );
+}
+
+export function formatCategory(category: ProductCategory | null): string {
+  if (category === "furniture") return "Furniture";
+  if (category === "electronics") return "Electronics";
+  return "General";
+}
+
+export function formatCouponScope(coupon: CouponInfo): string {
+  return `${coupon.percentage}% off ${coupon.category ?? "everything"}`;
 }

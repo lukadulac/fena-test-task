@@ -149,9 +149,9 @@ The frontend holds no business rules: it never calculates money, and it shows on
 - **Refund polling (agreed).** While the order is `REFUND_PENDING`, the details page refetches every 2 s. After 60 s it shows the "taking longer than usual" message and refetches every 10 s, without stopping. Polling stops as soon as the status changes.
 - **Order again (agreed).** Offered on every order that is not `PENDING`. It replaces the cart with the order's lines, without a coupon, shows a toast "Cart replaced with items from order #N" and opens the cart, where a new quote checks everything.
 - **Demo customers (agreed).** A constant list of the 6 seed customers with a short hint each (e.g. "GB · GBP · WELCOME10", "GB · EUR – currency differs from country", "6 abandoned orders"). One click fills the email and submits.
-- **Shared components** (from the component sheet): header (desktop row; mobile icon cart + `<details>` menu), button variants (primary, secondary, danger, link, loading, disabled), status and availability badges, quantity stepper, coupon chip and applied coupon, price summary, countdown, toast (own small component, `role="status"`, top-right on desktop, bottom on mobile), confirmation dialog, skeletons, error / busy / empty states.
+- **Shared components** (from the component sheet): header (desktop row; mobile icon cart + `<details>` menu), button variants (primary, secondary, danger, link, loading, disabled), status and availability badges, quantity stepper, coupon chip and applied coupon, price summary, countdown, toast (`react-toastify` behind our `useToast()`; `role="status"`, errors `role="alert"`; top-right under the header on desktop, bottom on mobile), confirmation dialog, skeletons, error / busy / empty states.
 - **Look.** Inter, slate neutrals, one indigo accent `#4338CA`, danger `#B91C1C`, focus ring `#A5B4FC`, radius 10–16 px, 44 px touch targets, as Tailwind classes. Icons are inline SVG.
-- **No new runtime libraries.** Toast, dialog (`<dialog>`), menu (`<details>`) and icons are hand-made. The only new dev dependency is Playwright.
+- **One new runtime library: `react-toastify`** (changed with Luka during ticket 03, replacing the hand-made toast). It is wrapped by our `useToast()`, so pages don't import it. Dialog (`<dialog>`), menu (`<details>`) and icons stay native or hand-made. The only new dev dependency is Playwright.
 - **Frontend has no comments in code** (existing rule); the reasons live here and in the README.
 
 **Backend changes (small, agreed)**
@@ -214,7 +214,7 @@ A good test checks behaviour from outside the seam: input → output of a pure f
   - Refund is requested from the order details only.
 - **README "Technical decisions" additions:**
   - Mobile-first with a single 1024 px breakpoint.
-  - No UI library: toast, `<dialog>` and `<details>` are hand-made or native.
+  - No UI kit: `<dialog>` and `<details>` are native; toasts use `react-toastify` behind `useToast()`.
   - Countdown on server time.
   - Refund polling at 2 s, then 10 s.
   - Playwright for one end-to-end flow.

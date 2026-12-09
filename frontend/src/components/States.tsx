@@ -6,7 +6,7 @@ import { ClockIcon, WarningIcon } from "./Icons";
 export const BUSY_MESSAGE = "Busy – please try again. Nothing was changed.";
 
 export function Skeleton({ className = "" }: { className?: string }) {
-  return <div aria-hidden="true" className={`rounded-md bg-slate-200 ${className}`} />;
+  return <span aria-hidden="true" className={`bg-slate-200 ${className}`} />;
 }
 
 export function Panel({ children, className = "" }: { children: ReactNode; className?: string }) {

@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import { Link, NavLink, useLocation } from "react-router";
 import { useChangeCustomer, useMe } from "../api/me";
+import { lineCount } from "../lib/cart";
+import { useCart } from "../lib/cart-store";
 import { buttonClasses } from "./Button";
 import { CartIcon, MenuIcon } from "./Icons";
 import { Skeleton } from "./States";
@@ -33,14 +35,7 @@ export function Header() {
               My orders
             </NavLink>
           </div>
-          <NavLink
-            to="/cart"
-            aria-label="Cart"
-            className="inline-flex size-11 items-center justify-center gap-2 rounded-[10px] text-slate-900 no-underline hover:bg-slate-100 hover:text-slate-900 lg:h-11 lg:w-auto lg:border lg:border-slate-300 lg:bg-white lg:px-4.5 lg:text-[15px] lg:font-semibold lg:hover:bg-slate-50"
-          >
-            <CartIcon size={22} />
-            <span className="hidden lg:inline">Cart</span>
-          </NavLink>
+          <CartLink />
           <div className="lg:hidden">
             <MobileMenu />
           </div>
@@ -50,9 +45,31 @@ export function Header() {
   );
 }
 
+function CartLink() {
+  const [cart] = useCart();
+  const count = lineCount(cart);
+  const label = count === 1 ? "Cart, 1 product" : `Cart, ${count} products`;
+
+  return (
+    <NavLink
+      to="/cart"
+      aria-label={label}
+      className="relative inline-flex size-11 items-center justify-center gap-2 rounded-[10px] text-slate-900 no-underline hover:bg-slate-100 hover:text-slate-900 lg:h-11 lg:w-auto lg:border lg:border-slate-300 lg:bg-white lg:px-4.5 lg:text-[15px] lg:font-semibold lg:hover:bg-slate-50"
+    >
+      <CartIcon size={22} />
+      <span className="hidden lg:inline">Cart</span>
+      {count > 0 && (
+        <span className="absolute top-1 right-0.5 inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-accent px-1.5 text-[11px] font-bold text-white lg:static lg:h-5.5 lg:min-w-5.5 lg:text-xs">
+          {count}
+        </span>
+      )}
+    </NavLink>
+  );
+}
+
 function CustomerLine() {
   const me = useMe();
-  if (!me.data) return <Skeleton className="inline-block h-4 w-48 align-middle" />;
+  if (!me.data) return <Skeleton className="inline-block h-4 w-48 rounded-md align-middle" />;
   return (
     <>
       <strong className="font-semibold text-slate-900">{me.data.name}</strong> · {me.data.deliveryCountry} ·{" "}

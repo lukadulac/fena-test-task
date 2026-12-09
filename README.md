@@ -152,6 +152,7 @@ _TODO_ – diagram in `docs/`, what is implemented / simulated / needed for prod
 | **Bull Board in the worker on `127.0.0.1:3001`**, not on the API | Shows queues, retries and failures for the demo; the public API has no admin tool and no authentication; a second worker on the same machine keeps running without the dashboard when the port is taken | Local ops tool only (production: behind VPN / admin SSO) |
 | **Worker resilience**: every queue and worker logs its `error` events with its name; SMTP connection/socket timeouts of 10–20 s; graceful shutdown waits for running jobs | A Redis blip or a hanging SMTP server is visible in logs and cannot hold a job for minutes; a deploy does not cut an email in half | — |
 | **Fake payment provider behind an interface**, Mailpit + `EMAIL_FAILURE_RATE` for email | Real providers are out of scope; failure injection demonstrates retries locally | Webhooks and provider-specific errors are not exercised |
+| **Toasts with `react-toastify`**, wrapped by our own `useToast()` | Ready-made, accessible notifications (stacking, auto-close, pause on hover, close button, `role` per toast) instead of maintaining our own; pages only call `useToast()`, so the library can be swapped in one file | One more runtime dependency (plus its only dependency `clsx`) and its CSS in the bundle; styled through `--toastify-*` variables rather than Tailwind classes |
 
 ## Business assumptions
 
@@ -181,6 +182,9 @@ Rules that were unclear in the brief and how we decided them.
 - Coupons are **single-use**: reserved when the order is created (cannot be used in two active orders), released if the order expires, consumed when paid, and **not returned after a refund**.
 
 **Cart and order review**
+- The cart lives only in the browser (localStorage), **one cart per customer email**, and holds product ids, quantities and the coupon code, never prices. Switching customer shows that customer's own cart; adding to the cart creates nothing on the server.
+- In the catalog the quantity is limited to the stock left when only a few are left (1–5), otherwise to 100; adding more than that is refused with a message. The server checks stock again at review and at "Place order".
+- Products with `category: null` are shown as "General" (the design's "Accessories" is not a category in the data).
 - An order has 1–50 lines, each product at most once, quantity 1–100 per line (protection against absurd requests; duplicates must be merged by changing the quantity).
 - The order review (quote) is read-only: it checks stock and coupon availability but reserves nothing. The authoritative check happens when the order is placed.
 - When several things are wrong, the first error is returned in this order: customer → product exists → price in currency → stock → coupon.

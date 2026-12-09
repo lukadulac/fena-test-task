@@ -102,3 +102,33 @@ export function ListIcon(props: IconProps) {
     </Svg>
   );
 }
+
+export function FurnitureIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M5 11V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v6" />
+      <path d="M3 11h18v4H3z" />
+      <path d="M5 15v5" />
+      <path d="M19 15v5" />
+    </Svg>
+  );
+}
+
+export function ElectronicsIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="3" y="4" width="18" height="12" rx="2" />
+      <path d="M8 20h8" />
+      <path d="M12 16v4" />
+    </Svg>
+  );
+}
+
+export function BagIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M5 8h14l-1 12H6z" />
+      <path d="M9 8V6a3 3 0 0 1 6 0v2" />
+    </Svg>
+  );
+}
