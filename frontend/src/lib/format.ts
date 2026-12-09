@@ -1,4 +1,4 @@
-import type { CouponInfo, Currency, ProductCategory } from "@fena/shared";
+import type { Country, CouponInfo, Currency, ProductCategory } from "@fena/shared";
 
 const LOCALE = "en-GB";
 
@@ -45,4 +45,8 @@ export function formatCategory(category: ProductCategory | null): string {
 
 export function formatCouponScope(coupon: CouponInfo): string {
   return `${coupon.percentage}% off ${coupon.category ?? "everything"}`;
+}
+
+export function formatCountry(country: Country): string {
+  return country === "GB" ? "United Kingdom (GB)" : "Ireland (IE)";
 }

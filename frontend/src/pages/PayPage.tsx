@@ -9,7 +9,8 @@ import { CheckIcon, CloseIcon, InfoIcon, TimerIcon } from "../components/Icons";
 import { OrderSummaryCard } from "../components/OrderSummaryCard";
 import { PaymentHistory } from "../components/PaymentHistory";
 import { ResultPanel } from "../components/ResultPanel";
-import { BUSY_MESSAGE, EmptyState, ErrorState, Skeleton } from "../components/States";
+import { OrderNotFound } from "../components/OrderNotFound";
+import { BUSY_MESSAGE, ErrorState, Skeleton } from "../components/States";
 import { useToast } from "../components/Toast";
 import { isApiError, isTryAgain } from "../lib/api";
 import { formatMoney, formatTime } from "../lib/format";
@@ -233,21 +234,6 @@ function SuccessPanel({ order }: { order: OrderDetails }) {
         </p>
       )}
     </ResultPanel>
-  );
-}
-
-function OrderNotFound() {
-  return (
-    <EmptyState
-      icon={<InfoIcon size={28} />}
-      title="Order not found"
-      message="It may belong to another customer."
-      action={
-        <Link to="/orders" className={buttonClasses("primary")}>
-          Back to my orders
-        </Link>
-      }
-    />
   );
 }
 
