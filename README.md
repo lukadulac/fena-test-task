@@ -22,15 +22,15 @@ Requirements: Node 22.12+ (`.nvmrc`), pnpm 10 (`npm i -g pnpm@10`), Docker Deskt
 cp .env.example .env
 pnpm install
 pnpm infra:up        # PostgreSQL, Redis, Mailpit + migrations and demo data
-pnpm dev             # API http://localhost:3000 + web app http://localhost:5173
-pnpm dev:worker      # second terminal: expiry, emails, refunds · Bull Board http://localhost:3001/queues
+pnpm dev             # API :3000 + web app http://localhost:5173 + worker (expiry, emails, refunds)
+                     # Bull Board http://localhost:3001/queues
 ```
 
 Emails arrive in Mailpit at http://localhost:8025. Tests: `pnpm test` (backend + frontend), `pnpm test:e2e` (browser; see [Testing](#testing)), `pnpm typecheck`.
 
 ## Demo walkthrough
 
-Open http://localhost:5173 with the API and the worker running:
+Open http://localhost:5173 with `pnpm dev` running:
 
 1. **Who's shopping?** – pick **Aoife** under "Demo customers" (no password; the list is a reviewer convenience).
 2. **Catalog** – EUR prices including Irish VAT (23 %); the Monitor shows "Only 1 left", the Keyboard "Out of stock", the Bookshelf "Not available in your region". Add **Oak Dining Table** and **Noise-Cancelling Headphones**.

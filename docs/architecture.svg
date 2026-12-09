@@ -113,5 +113,5 @@
     <text x="100" y="613">Request or data flow</text>
   </g>
 
-  <text x="40" y="772" font-size="12" fill="#475569">Locally: docker compose (PostgreSQL, Redis, Mailpit) + pnpm dev (API :3000, web :5173) + pnpm dev:worker (Bull Board :3001)</text>
+  <text x="40" y="772" font-size="12" fill="#475569">Locally: docker compose (PostgreSQL, Redis, Mailpit) + pnpm dev (API :3000, web :5173, worker with Bull Board :3001)</text>
 </svg>

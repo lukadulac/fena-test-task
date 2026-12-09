@@ -38,7 +38,7 @@ flowchart LR
 |---|---|---|---|
 | Web app | React 19 + Vite dev server (`pnpm dev`, :5173) | – | Static build on a CDN / object storage |
 | API | Express 5, one process (`pnpm dev`, :3000), stateless | – | N instances behind a load balancer, autoscaled; secrets from a secret manager |
-| Worker | Separate process, same codebase (`pnpm dev:worker`); queues `maintenance`, `emails`, `refunds`; Bull Board on `127.0.0.1:3001` | – | N instances, scaled on queue depth independently of the API; Bull Board behind VPN / admin SSO |
+| Worker | Separate process, same codebase (started by `pnpm dev`, or alone with `pnpm dev:worker`); queues `maintenance`, `emails`, `refunds`; Bull Board on `127.0.0.1:3001` | – | N instances, scaled on queue depth independently of the API; Bull Board behind VPN / admin SSO |
 | Database | PostgreSQL 16 in Docker (:5433), Prisma migrations, seed | – | Managed PostgreSQL (backups, point-in-time recovery, read replica if needed), migrations in CI/CD |
 | Queues and schedules | Redis 7 in Docker + BullMQ (retries with backoff, repeatable jobs, failed-job retention) | – | Managed Redis with persistence |
 | Payment provider | `PaymentProvider` interface | **`FakePaymentProvider`** – success / failure chosen by the button; `REFUND_FAILURE_RATE` injects refund failures | Real provider (e.g. Stripe): payment intents, signed webhooks, idempotency keys |

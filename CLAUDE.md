@@ -18,8 +18,8 @@ Run **from the repository root**. If `pnpm` is not on the PATH: `npx pnpm@10.34.
 ```bash
 pnpm install
 pnpm infra:up / infra:down         # PostgreSQL :5433, Redis :6379, Mailpit :1025/:8025 (+ migrate container; always rebuilds)
-pnpm dev                           # API :3000 + web :5173
-pnpm dev:worker                    # worker: expiry, outbox relay, emails, refunds; Bull Board :3001/queues
+pnpm dev                           # API :3000 + web :5173 + worker (expiry, outbox relay, emails, refunds; Bull Board :3001/queues)
+pnpm dev:worker                    # worker only (when API and web run elsewhere)
 pnpm typecheck                     # all workspaces
 pnpm test                          # backend + frontend (Vitest); needs infra; uses fena_test
 pnpm test:e2e                      # Playwright main flow; own API :3100 + web :5174 on fena_test
@@ -99,7 +99,7 @@ Lessons from this project – check these before reporting a task as done.
 - **Two Tailwind classes for the same property** (`min-h-11` + `min-h-12`, `hidden` + `flex`, two `rounded-*`): the stylesheet order decides, not the class order. Use variants/props or conditional rendering.
 - **Tailwind v4 only emits colour variables that are used**; third-party CSS variables (e.g. `--toastify-*`) need hex values, not `var(--color-…)`.
 - **`pnpm <script>` from a sub-folder** fails with `spawn <script> EACCES` – run from the root.
-- **No worker → no emails.** Paid orders leave `OutboxEvent` rows unpublished and notifications `PENDING`; starting `pnpm dev:worker` sends them.
+- **No worker → no emails.** Paid orders leave `OutboxEvent` rows unpublished and notifications `PENDING`; starting the worker (`pnpm dev` or `pnpm dev:worker`) sends them.
 - **Browser checks:** Luka usually runs `pnpm dev` himself. Do not start dev servers in the background on his ports. For verification start a separate API (`API_PORT=3100 DATABASE_URL=<fena_test>`, optional `PAYMENT_WINDOW_MINUTES=1`) and web (`API_PROXY_TARGET=http://localhost:3100 WEB_PORT=5174 vite --bypass-lock`), reset `fena_test` first, stop both afterwards. If his localStorage is touched, restore it.
 - **`pnpm test` and `pnpm test:e2e` both reset `fena_test`** – never run them at the same time.
 - **Playwright strict mode:** the hidden mobile menu repeats header text ("Shopping as") – scope locators (e.g. to the "Main" navigation).
@@ -111,4 +111,4 @@ Lessons from this project – check these before reporting a task as done.
 
 - All features done: order creation, payments and expiry, worker and emails, refunds, frontend (all screens), Playwright e2e. Backend 190 tests, frontend 46, e2e 1; mutation checks done (backend and frontend 25/25).
 - Docs done: README for reviewers, `docs/` (architecture + diagram, decisions, assumptions, testing, limitations and production, specs, development log).
-- Open: final manual run-through with `pnpm dev` + `pnpm dev:worker` (refund and both emails in Mailpit), Luka's review of the README, submission by Friday 11 December.
+- Open: final manual run-through with `pnpm dev` (refund and both emails in Mailpit), Luka's review of the README, submission by Friday 11 December.
