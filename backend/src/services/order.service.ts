@@ -110,6 +110,7 @@ export async function listOrders(customer: Customer): Promise<OrdersListResponse
   const now = new Date();
 
   return {
+    serverTime: now.toISOString(),
     orders: orders.map((order) => ({
       id: order.id,
       number: order.number,

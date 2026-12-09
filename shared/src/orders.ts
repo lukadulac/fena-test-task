@@ -121,6 +121,7 @@ export interface OrderSummary {
 }
 
 export interface OrdersListResponse {
+  serverTime: string;
   orders: OrderSummary[];
 }
 

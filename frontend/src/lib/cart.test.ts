@@ -8,6 +8,7 @@ import {
   quantityLimit,
   removeCoupon,
   removeItem,
+  replaceWithOrder,
   setQuantity,
   toQuoteRequest,
   unknownProductIds,
@@ -79,6 +80,16 @@ describe("cart coupon", () => {
 
   it("a blank code applies nothing", () => {
     expect(applyCoupon(EMPTY_CART, "   ").couponCode).toBeNull();
+  });
+});
+
+describe("order again", () => {
+  it("replaces the current cart with the order's lines and drops the coupon", () => {
+    const order = [
+      { productId: "prd_001", quantity: 1 },
+      { productId: "prd_003", quantity: 2 },
+    ];
+    expect(replaceWithOrder(order)).toEqual({ items: order, couponCode: null });
   });
 });
 

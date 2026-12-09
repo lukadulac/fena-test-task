@@ -79,3 +79,10 @@ export function toQuoteRequest(cart: Cart): QuoteRequestInput | null {
 export function unknownProductIds(cart: Cart, knownProductIds: ReadonlySet<string>): string[] {
   return cart.items.filter((item) => !knownProductIds.has(item.productId)).map((item) => item.productId);
 }
+
+export function replaceWithOrder(lines: readonly { productId: string; quantity: number }[]): Cart {
+  return {
+    items: lines.map(({ productId, quantity }) => ({ productId, quantity: clampQuantity(quantity, MAX_QUANTITY_PER_LINE) })),
+    couponCode: null,
+  };
+}

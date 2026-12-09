@@ -1,10 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { OrderDetails, QuoteRequestInput } from "@fena/shared";
+import type { OrderDetails, OrdersListResponse, PaymentOutcome, QuoteRequestInput } from "@fena/shared";
 import { apiFetch } from "../lib/api";
 import { useCustomerEmail } from "../lib/session";
 
 export function orderQueryKey(email: string | null, id: string) {
   return ["order", email, id] as const;
+}
+
+export function useOrders() {
+  const email = useCustomerEmail();
+  return useQuery({
+    queryKey: ["orders", email],
+    queryFn: () => apiFetch<OrdersListResponse>("/orders"),
+    enabled: email !== null,
+  });
 }
 
 export function useOrder(id: string) {
@@ -27,6 +36,23 @@ export function usePlaceOrder() {
       void queryClient.invalidateQueries({ queryKey: ["orders"] });
       void queryClient.invalidateQueries({ queryKey: ["products"] });
       void queryClient.invalidateQueries({ queryKey: ["me"] });
+    },
+  });
+}
+
+export function usePay(id: string) {
+  const email = useCustomerEmail();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (outcome: PaymentOutcome) =>
+      apiFetch<OrderDetails>(`/orders/${encodeURIComponent(id)}/payments`, { method: "POST", body: { outcome } }),
+    onSuccess: (order) => {
+      queryClient.setQueryData(orderQueryKey(email, order.id), order);
+      void queryClient.invalidateQueries({ queryKey: ["orders"] });
+      void queryClient.invalidateQueries({ queryKey: ["me"] });
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: orderQueryKey(email, id) });
     },
   });
 }

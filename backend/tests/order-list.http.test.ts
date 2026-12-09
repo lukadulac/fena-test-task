@@ -38,6 +38,15 @@ describe("GET /api/orders", () => {
     expect(res.body.orders.map((order: OrderSummary) => order.id)).toEqual([third.id, first.id]);
   });
 
+  it("includes the server time, so the list countdown does not depend on the device clock", async () => {
+    await placeOrder(OLIVER, [{ productId: "prd_002", quantity: 1 }]);
+
+    const res = await listOrders(OLIVER);
+
+    expect(res.status).toBe(200);
+    expect(Math.abs(new Date(res.body.serverTime).getTime() - Date.now())).toBeLessThan(5_000);
+  });
+
   it("returns a summary of each order", async () => {
     const placed = await placeOrder(OLIVER, [
       { productId: "prd_002", quantity: 2 },
@@ -103,7 +112,7 @@ describe("GET /api/orders", () => {
     const res = await listOrders(SIOBHAN);
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ orders: [] });
+    expect(res.body).toEqual({ serverTime: expect.any(String), orders: [] });
   });
 
   it("rejects a missing header (400) and an unknown email (404)", async () => {

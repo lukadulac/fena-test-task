@@ -132,3 +132,22 @@ export function BagIcon(props: IconProps) {
     </Svg>
   );
 }
+
+export function TimerIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="13" r="8" />
+      <path d="M12 9v4l2.5 2" />
+      <path d="M9 2h6" />
+    </Svg>
+  );
+}
+
+export function CloseIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M7 7l10 10" />
+      <path d="M17 7 7 17" />
+    </Svg>
+  );
+}

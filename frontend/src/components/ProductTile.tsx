@@ -19,11 +19,24 @@ export function monogram(name: string): string {
     .join("");
 }
 
-export function ProductThumb({ name, category }: { name: string; category: ProductCategory | null }) {
+const thumbSizes = {
+  md: "size-14 rounded-[10px] text-lg lg:size-16 lg:text-xl",
+  sm: "size-11 rounded-lg text-[15px]",
+};
+
+export function ProductThumb({
+  name,
+  category,
+  size = "md",
+}: {
+  name: string;
+  category: ProductCategory | null;
+  size?: keyof typeof thumbSizes;
+}) {
   return (
     <div
       aria-hidden="true"
-      className={`flex size-14 shrink-0 items-center justify-center rounded-[10px] text-lg font-bold lg:size-16 lg:text-xl ${tileLook(category)}`}
+      className={`flex shrink-0 items-center justify-center font-bold ${thumbSizes[size]} ${tileLook(category)}`}
     >
       {monogram(name)}
     </div>

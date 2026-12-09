@@ -2,8 +2,17 @@ import type { ButtonHTMLAttributes } from "react";
 
 export type ButtonVariant = "primary" | "secondary" | "danger" | "dangerOutline" | "ghost" | "link";
 
+export type ButtonSize = "md" | "lg";
+
 const base =
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-[10px] border px-[18px] text-[15px] font-semibold leading-none whitespace-nowrap no-underline transition-colors cursor-pointer disabled:cursor-not-allowed";
+  "inline-flex items-center justify-center gap-2 rounded-[10px] border font-semibold leading-none whitespace-nowrap no-underline transition-colors cursor-pointer disabled:cursor-not-allowed";
+
+const sizes: Record<ButtonSize, string> = {
+  md: "min-h-11 px-[18px] text-[15px]",
+  lg: "min-h-12 px-5 text-base lg:text-[15px]",
+};
+
+const linkSize = "min-h-11 px-2 text-sm";
 
 const variants: Record<ButtonVariant, string> = {
   primary: "border-transparent bg-accent text-white hover:bg-accent-hover hover:text-white",
@@ -11,24 +20,27 @@ const variants: Record<ButtonVariant, string> = {
   danger: "border-transparent bg-danger text-white hover:bg-danger-hover hover:text-white",
   dangerOutline: "border-red-300 bg-white text-danger hover:bg-red-50 hover:text-danger",
   ghost: "border-transparent bg-transparent text-slate-700 hover:bg-slate-100 hover:text-slate-900",
-  link: "border-transparent bg-transparent px-2 text-sm text-slate-600 underline-offset-2 hover:text-slate-900 hover:underline",
+  link: "border-transparent bg-transparent text-slate-600 underline-offset-2 hover:text-slate-900 hover:underline",
 };
 
 const disabledLook = "disabled:border-slate-200 disabled:bg-slate-200 disabled:text-slate-600";
 const busyLook = "disabled:opacity-90";
 
-export function buttonClasses(variant: ButtonVariant = "primary", extra = ""): string {
-  return `${base} ${variants[variant]} ${extra}`.trim();
+export function buttonClasses(variant: ButtonVariant = "primary", extra = "", size: ButtonSize = "md"): string {
+  const sizeLook = variant === "link" ? linkSize : sizes[size];
+  return `${base} ${sizeLook} ${variants[variant]} ${extra}`.trim();
 }
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
+  size?: ButtonSize;
   loading?: boolean;
   loadingText?: string;
 }
 
 export function Button({
   variant = "primary",
+  size = "md",
   loading = false,
   loadingText,
   className = "",
@@ -42,7 +54,7 @@ export function Button({
       type={type}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className={buttonClasses(variant, `${loading ? busyLook : disabledLook} ${className}`)}
+      className={buttonClasses(variant, `${loading ? busyLook : disabledLook} ${className}`, size)}
       {...rest}
     >
       {loading && <Spinner />}

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Currency, MoneyAmounts } from "@fena/shared";
 import { formatMoney, formatVatRate } from "../lib/format";
 import { Spinner } from "./Button";
@@ -9,6 +10,7 @@ interface PriceSummaryProps {
   vatRateBps: number | undefined;
   updating?: boolean;
   unavailable?: boolean;
+  children?: ReactNode;
 }
 
 function Row({
@@ -36,7 +38,7 @@ function Row({
   );
 }
 
-export function PriceSummary({ totals, currency, vatRateBps, updating = false, unavailable = false }: PriceSummaryProps) {
+export function PriceSummary({ totals, currency, vatRateBps, updating = false, unavailable = false, children }: PriceSummaryProps) {
   const amounts = !updating && !unavailable && totals && currency ? totals : null;
   const money = (minor: number) => formatMoney(minor, currency!);
   const hasDiscount = amounts !== null && amounts.discountMinor > 0;
@@ -53,6 +55,7 @@ export function PriceSummary({ totals, currency, vatRateBps, updating = false, u
           </span>
         )}
       </div>
+      {children}
       <Row label="Net" loading={loading} value={amounts && money(amounts.netMinor)} skeleton="h-3.5 w-21" />
       <Row
         label="Discount"

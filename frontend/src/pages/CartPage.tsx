@@ -129,6 +129,7 @@ export function CartPage() {
   function placeOrderButton(className: string) {
     return (
       <Button
+        size="lg"
         className={className}
         disabled={!canPlaceOrder}
         loading={placeOrder.isPending}
@@ -205,7 +206,7 @@ export function CartPage() {
               </div>
             )}
             <div className="hidden lg:block">
-              {placeOrderButton("min-h-12 w-full text-base")}
+              {placeOrderButton("w-full")}
             </div>
             <p className="m-0 text-[13px] leading-normal text-slate-600">
               You'll have 10 minutes to pay. Items and coupon are held for you during that time.
@@ -226,7 +227,7 @@ export function CartPage() {
             <span className="text-xl font-bold tabular-nums">{totalText}</span>
           )}
         </div>
-        {placeOrderButton("min-h-12 flex-1 text-base")}
+        {placeOrderButton("flex-1")}
       </div>
     </div>
   );
