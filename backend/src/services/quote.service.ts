@@ -28,12 +28,12 @@ export async function quoteOrder(customer: Customer, request: QuoteRequest): Pro
   });
 
   for (const { product } of requested) {
-    if (unitPriceIn(product, currency) === null) throw new ProductNotAvailableInRegionError(product.name);
+    if (unitPriceIn(product, currency) === null) throw new ProductNotAvailableInRegionError(product.id, product.name);
   }
 
   for (const { product, quantity } of requested) {
     if (!product.allowSellingWhenOutOfStock && product.inStock < quantity) {
-      throw new InsufficientStockError(product.name, product.inStock);
+      throw new InsufficientStockError(product.id, product.name, product.inStock);
     }
   }
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { useMe } from "../api/me";
+import { usePlaceOrder } from "../api/orders";
 import { useProducts } from "../api/products";
 import { useQuote } from "../api/quote";
 import { Button, buttonClasses } from "../components/Button";
@@ -13,6 +14,7 @@ import { useToast } from "../components/Toast";
 import { isApiError, isTryAgain } from "../lib/api";
 import {
   applyCoupon,
+  emptyCart,
   quantityLimit,
   removeCoupon,
   removeItem,
@@ -20,6 +22,7 @@ import {
   toQuoteRequest,
   unknownProductIds,
 } from "../lib/cart";
+import { isCouponProblem, lineProblemProductId } from "../lib/cart-problems";
 import { useCart } from "../lib/cart-store";
 import { formatMoney } from "../lib/format";
 
@@ -28,6 +31,8 @@ export function CartPage() {
   const products = useProducts();
   const me = useMe();
   const toast = useToast();
+  const navigate = useNavigate();
+  const placeOrder = usePlaceOrder();
   const [couponError, setCouponError] = useState<CouponError | null>(null);
 
   const catalog = useMemo(
@@ -37,6 +42,7 @@ export function CartPage() {
   const missingIds = products.data ? unknownProductIds(cart, new Set(catalog.keys())) : [];
   const quoteRequest = products.data && missingIds.length === 0 ? toQuoteRequest(cart) : null;
   const quote = useQuote(quoteRequest);
+  const requestKey = JSON.stringify(quoteRequest);
 
   useEffect(() => {
     if (missingIds.length === 0) return;
@@ -50,18 +56,42 @@ export function CartPage() {
     });
   }, [missingIds.join(","), updateCart, toast]);
 
+  const resetPlaceOrder = placeOrder.reset;
+  useEffect(() => {
+    resetPlaceOrder();
+  }, [requestKey, quote.dataUpdatedAt, resetPlaceOrder]);
+
   const quoteError = quote.isError && !quote.isUpdating ? quote.error : null;
-  const isCouponProblem = isApiError(quoteError) && quoteError.code.startsWith("COUPON_");
+  const placeError = placeOrder.isError && !isTryAgain(placeOrder.error) ? placeOrder.error : null;
+  const problem = quoteError ?? placeError;
 
   useEffect(() => {
-    if (!isCouponProblem || !cart.couponCode || !quoteError) return;
-    setCouponError({ code: cart.couponCode, message: quoteError.message });
+    if (!isCouponProblem(problem) || !cart.couponCode || !problem) return;
+    setCouponError({ code: cart.couponCode, message: problem.message });
     updateCart(removeCoupon);
-  }, [isCouponProblem, quoteError, cart.couponCode, updateCart]);
+  }, [problem, cart.couponCode, updateCart]);
 
   useEffect(() => {
-    if (isApiError(quoteError, "PRODUCT_NOT_FOUND")) void products.refetch();
-  }, [quoteError, products]);
+    if (isApiError(problem, "PRODUCT_NOT_FOUND")) void products.refetch();
+  }, [problem, products]);
+
+  function submitOrder() {
+    if (!quoteRequest) return;
+    placeOrder.mutate(quoteRequest, {
+      onSuccess: (order) => {
+        navigate(`/orders/${order.id}/pay`);
+        updateCart(emptyCart);
+        toast({ message: `Order #${order.number} placed` });
+      },
+      onError: (error) => {
+        if (isTryAgain(error)) {
+          toast({ tone: "error", message: BUSY_MESSAGE });
+          return;
+        }
+        void quote.refetch();
+      },
+    });
+  }
 
   if (cart.items.length === 0) {
     return (
@@ -86,14 +116,29 @@ export function CartPage() {
 
   const data = quote.data;
   const updating = quote.isUpdating;
-  const lineProblem = isCouponProblem ? null : quoteError;
-  const canPlaceOrder = data !== undefined && !updating && quoteError === null;
+  const problemProductId = lineProblemProductId(problem);
+  const summaryProblem = problem && !problemProductId && !isCouponProblem(problem) ? problem : null;
+  const canPlaceOrder = data !== undefined && !updating && problem === null && !placeOrder.isPending;
   const appliedCoupon = !cart.couponCode
     ? null
     : data?.coupon?.code === cart.couponCode
       ? data.coupon
       : (me.data?.coupons.find((coupon) => coupon.code === cart.couponCode) ?? null);
   const totalText = canPlaceOrder ? formatMoney(data.totals.totalMinor, data.currency) : null;
+
+  function placeOrderButton(className: string) {
+    return (
+      <Button
+        className={className}
+        disabled={!canPlaceOrder}
+        loading={placeOrder.isPending}
+        loadingText="Placing order…"
+        onClick={submitOrder}
+      >
+        Place order
+      </Button>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-4 lg:gap-6">
@@ -115,6 +160,7 @@ export function CartPage() {
                 vatRateBps={data?.vatRateBps}
                 coupon={data?.coupon ?? null}
                 updating={updating}
+                problem={problemProductId === item.productId ? problem?.message : undefined}
                 onQuantityChange={(quantity) =>
                   updateCart((current) => setQuantity(current, item.productId, quantity, quantityLimit(product.stockLeft)))
                 }
@@ -139,15 +185,19 @@ export function CartPage() {
           />
           <section className="flex flex-col gap-3 rounded-[14px] border border-slate-200 bg-white p-4 lg:gap-3.5 lg:p-5">
             <PriceSummary
-              totals={lineProblem ? undefined : data?.totals}
+              totals={data?.totals}
               currency={data?.currency}
               vatRateBps={data?.vatRateBps ?? products.data.vatRateBps}
               updating={updating}
+              unavailable={problem !== null}
             />
-            {lineProblem && (
+            {problemProductId && (
+              <p className="m-0 text-sm text-red-800">Fix the highlighted product to see your total.</p>
+            )}
+            {summaryProblem && (
               <div role="alert" className="flex flex-col items-start gap-2 rounded-lg bg-red-50 px-3 py-2.5 text-sm text-red-800">
-                <p className="m-0">{isTryAgain(lineProblem) ? BUSY_MESSAGE : lineProblem.message}</p>
-                {isTryAgain(lineProblem) && (
+                <p className="m-0">{isTryAgain(summaryProblem) ? BUSY_MESSAGE : summaryProblem.message}</p>
+                {isTryAgain(summaryProblem) && (
                   <Button variant="secondary" onClick={() => quote.refetch()}>
                     Try again
                   </Button>
@@ -155,9 +205,7 @@ export function CartPage() {
               </div>
             )}
             <div className="hidden lg:block">
-              <Button className="min-h-12 w-full text-base" disabled={!canPlaceOrder}>
-                Place order
-              </Button>
+              {placeOrderButton("min-h-12 w-full text-base")}
             </div>
             <p className="m-0 text-[13px] leading-normal text-slate-600">
               You'll have 10 minutes to pay. Items and coupon are held for you during that time.
@@ -170,15 +218,15 @@ export function CartPage() {
       <div className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-3 border-t border-slate-200 bg-white px-4 pt-3 pb-5 shadow-[0_-6px_20px_rgba(15,23,42,0.06)] lg:hidden">
         <div className="flex flex-col">
           <span className="text-xs text-slate-600">Total</span>
-          {totalText === null ? (
+          {updating ? (
             <Skeleton className="mt-1 inline-block h-5 w-24 rounded-md" />
+          ) : totalText === null ? (
+            <span className="text-xl font-bold">–</span>
           ) : (
             <span className="text-xl font-bold tabular-nums">{totalText}</span>
           )}
         </div>
-        <Button className="min-h-12 flex-1 text-base" disabled={!canPlaceOrder}>
-          Place order
-        </Button>
+        {placeOrderButton("min-h-12 flex-1 text-base")}
       </div>
     </div>
   );

@@ -1,0 +1,32 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { OrderDetails, QuoteRequestInput } from "@fena/shared";
+import { apiFetch } from "../lib/api";
+import { useCustomerEmail } from "../lib/session";
+
+export function orderQueryKey(email: string | null, id: string) {
+  return ["order", email, id] as const;
+}
+
+export function useOrder(id: string) {
+  const email = useCustomerEmail();
+  return useQuery({
+    queryKey: orderQueryKey(email, id),
+    queryFn: () => apiFetch<OrderDetails>(`/orders/${encodeURIComponent(id)}`),
+    enabled: email !== null,
+  });
+}
+
+export function usePlaceOrder() {
+  const email = useCustomerEmail();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: QuoteRequestInput) =>
+      apiFetch<OrderDetails>("/orders", { method: "POST", body: request }),
+    onSuccess: (order) => {
+      queryClient.setQueryData(orderQueryKey(email, order.id), order);
+      void queryClient.invalidateQueries({ queryKey: ["orders"] });
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
+      void queryClient.invalidateQueries({ queryKey: ["me"] });
+    },
+  });
+}

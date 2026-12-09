@@ -8,25 +8,39 @@ interface PriceSummaryProps {
   currency: Currency | undefined;
   vatRateBps: number | undefined;
   updating?: boolean;
+  unavailable?: boolean;
 }
 
-function Row({ label, value, skeleton, valueClassName = "" }: { label: string; value: string | null; skeleton: string; valueClassName?: string }) {
+function Row({
+  label,
+  value,
+  loading,
+  skeleton,
+  valueClassName = "",
+}: {
+  label: string;
+  value: string | null;
+  loading: boolean;
+  skeleton: string;
+  valueClassName?: string;
+}) {
   return (
     <div className="flex items-baseline justify-between gap-3 text-[15px]">
       <span className="text-slate-600">{label}</span>
-      {value === null ? (
+      {loading ? (
         <Skeleton className={`inline-block rounded-md ${skeleton}`} />
       ) : (
-        <span className={`tabular-nums ${valueClassName}`}>{value}</span>
+        <span className={`tabular-nums ${valueClassName}`}>{value ?? "–"}</span>
       )}
     </div>
   );
 }
 
-export function PriceSummary({ totals, currency, vatRateBps, updating = false }: PriceSummaryProps) {
-  const amounts = !updating && totals && currency ? totals : null;
+export function PriceSummary({ totals, currency, vatRateBps, updating = false, unavailable = false }: PriceSummaryProps) {
+  const amounts = !updating && !unavailable && totals && currency ? totals : null;
   const money = (minor: number) => formatMoney(minor, currency!);
   const hasDiscount = amounts !== null && amounts.discountMinor > 0;
+  const loading = updating || (!unavailable && amounts === null);
 
   return (
     <div aria-busy={updating || undefined} className="flex flex-col gap-3 lg:gap-3.5">
@@ -39,24 +53,28 @@ export function PriceSummary({ totals, currency, vatRateBps, updating = false }:
           </span>
         )}
       </div>
-      <Row label="Net" value={amounts && money(amounts.netMinor)} skeleton="h-3.5 w-21" />
+      <Row label="Net" loading={loading} value={amounts && money(amounts.netMinor)} skeleton="h-3.5 w-21" />
       <Row
         label="Discount"
+        loading={loading}
         value={amounts && (hasDiscount ? `−${money(amounts.discountMinor)}` : money(0))}
         valueClassName={hasDiscount ? "font-semibold text-accent" : ""}
         skeleton="h-3.5 w-16"
       />
       <Row
         label={vatRateBps === undefined ? "VAT" : `VAT (${formatVatRate(vatRateBps)})`}
+        loading={loading}
         value={amounts && money(amounts.vatMinor)}
         skeleton="h-3.5 w-18"
       />
       <div className="flex items-baseline justify-between gap-3 border-t border-slate-200 pt-3 lg:pt-3.5">
         <span className="text-base font-bold lg:text-[17px]">Total</span>
-        {amounts === null ? (
+        {loading ? (
           <Skeleton className="inline-block h-5.5 w-30 rounded-md" />
         ) : (
-          <span className="text-xl font-bold tabular-nums lg:text-[22px]">{money(amounts.totalMinor)}</span>
+          <span className="text-xl font-bold tabular-nums lg:text-[22px]">
+            {amounts ? money(amounts.totalMinor) : "–"}
+          </span>
         )}
       </div>
       <p className="m-0 text-[13px] text-slate-600">Discount is applied before VAT.</p>

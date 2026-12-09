@@ -89,7 +89,7 @@ The same code (e.g. `TECH20`) is expired for Aoife but valid for Harry and Conor
 
 ## API
 
-Every customer endpoint identifies the customer by the `X-Customer-Email` header (no authentication, see Technical decisions). Errors always have the shape `{ "error": { "code", "message" } }`. Specs: [`docs/specs/`](docs/specs/), terms: [`docs/glossary.md`](docs/glossary.md).
+Every customer endpoint identifies the customer by the `X-Customer-Email` header (no authentication, see Technical decisions). Errors always have the shape `{ "error": { "code", "message", "details"? } }`; `INSUFFICIENT_STOCK` and `PRODUCT_NOT_AVAILABLE_IN_REGION` carry `details: { productId }` (from the quote and from "Place order"), so the UI can show the problem under the cart line it concerns. Specs: [`docs/specs/`](docs/specs/), terms: [`docs/glossary.md`](docs/glossary.md).
 
 | Endpoint | What it does |
 |---|---|
@@ -184,6 +184,7 @@ Rules that were unclear in the brief and how we decided them.
 
 **Cart and order review**
 - The cart lives only in the browser (localStorage), **one cart per customer email**, and holds product ids, quantities and the coupon code, never prices. Switching customer shows that customer's own cart; adding to the cart creates nothing on the server.
+- "Place order" re-checks everything on the server. A stock or region problem is shown under the cart line it concerns (one at a time – the server stops at the first problem), a refused coupon under the coupon field; the cart stays as it was. After a successful order the cart (items and coupon) is emptied and the payment page opens. "Busy – please try again" (`503 TRY_AGAIN`) leaves the cart untouched.
 - The order review asks the server for a quote after every cart change (300 ms debounce); "Place order" stays disabled while prices update or the server reports a problem. A product that is no longer in the catalog is removed from the cart with a message.
 - In the catalog the quantity is limited to the stock left when only a few are left (1–5), otherwise to 100; adding more than that is refused with a message. The server checks stock again at review and at "Place order".
 - Products with `category: null` are shown as "General" (the design's "Accessories" is not a category in the data).

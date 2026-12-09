@@ -14,6 +14,7 @@ interface CartLineProps {
   vatRateBps: number | undefined;
   coupon: CouponInfo | null;
   updating: boolean;
+  problem?: string;
   onQuantityChange: (quantity: number) => void;
   onRemove: () => void;
 }
@@ -51,6 +52,7 @@ export function CartLine({
   vatRateBps,
   coupon,
   updating,
+  problem,
   onQuantityChange,
   onRemove,
 }: CartLineProps) {
@@ -59,7 +61,9 @@ export function CartLine({
   const hasDiscount = shown !== undefined && shown.discountMinor > 0;
 
   return (
-    <article className="flex flex-col gap-3.5 rounded-[14px] border border-slate-200 bg-white p-4 lg:gap-4 lg:p-5">
+    <article
+      className={`flex flex-col gap-3.5 rounded-[14px] bg-white p-4 lg:gap-4 lg:p-5 ${problem ? "border-2 border-red-300" : "border border-slate-200"}`}
+    >
       <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:gap-4">
         <div className="flex min-w-0 flex-1 items-center gap-3 lg:gap-4">
           <ProductThumb name={name} category={category} />
@@ -82,6 +86,11 @@ export function CartLine({
           </button>
         </div>
       </div>
+      {problem && (
+        <p role="alert" className="m-0 rounded-lg bg-red-50 px-3 py-2.5 text-sm text-red-800">
+          {problem}
+        </p>
+      )}
       <dl className="m-0 grid grid-cols-2 gap-3 border-t border-slate-100 pt-3 lg:grid-cols-4 lg:pt-3.5">
         <Figure label="Net" loading={updating} value={shown && money(shown.netMinor)} />
         <Figure
